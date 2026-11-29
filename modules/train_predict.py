@@ -156,7 +156,7 @@ def train_model(parameters, arrhythmia_flag):
         # validation does not require gradient calculations since we are not updating model weights.
             # for each batch in validation data
             for batch_idx in range(n_validation_batches):
-                print(f'\r\033[K  Validation batch {batch_idx+1}/{n_validation_batches}.', end='', flush=True)
+                print(f'\r\033[K  Validation batch {batch_idx+1}/{n_validation_batches}', end='', flush=True)
 
                 # load batch data
                 start_idx = batch_idx * parameters['batch_size']
@@ -205,7 +205,7 @@ def train_model(parameters, arrhythmia_flag):
             torch.save(parameters['model'].state_dict(), parameters['result_folder'] / 'best_unet_model.pth') # save best model
         elif val_loss >= best_loss:
             epochs_without_improvement += 1
-            print(f'  no improvement for {epochs_without_improvement} epoch(s). min val loss: {best_loss*1000:.3f}e-3.')
+            print(f'  no improvement for {epochs_without_improvement} epoch(s). min val loss: {best_loss*1000:.3f}e-3')
             
             if epochs_without_improvement >= parameters['early_stopping_patience']:
                 print(f"early stopping triggered after {epoch+1} epochs")
