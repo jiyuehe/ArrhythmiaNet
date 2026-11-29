@@ -232,7 +232,7 @@ def predict(parameters, file_names_test, testing_data_flag, arrhythmia_flag):
     truths = [] # (n_out_channel, n_nodes of n_batch of atria)
     with torch.no_grad():
         for batch_idx in range(n_test_batches):
-            print(f'\r\033[K  Prediction batch {batch_idx+1}/{n_test_batches}.', end='', flush=True)
+            print(f'\r\033[K  Prediction batch {batch_idx+1}/{n_test_batches}', end='', flush=True)
 
             start_idx = batch_idx * parameters['batch_size']
             end_idx = min((batch_idx + 1) * parameters['batch_size'], n_test_samples)
