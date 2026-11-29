@@ -12,6 +12,8 @@ tmux attach -t 0
 
 To run the U-Net  
 ==============================  
+NOTE: The computer may slow down over time, so it’s a good idea to reboot it before starting each new training session. I’ve noticed that after running several training sessions, the training became four times slower. However, after a reboot, the training speed returns to normal.
+
 Run Docker
 ```bash
 docker run --gpus all -it \
