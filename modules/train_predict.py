@@ -93,7 +93,7 @@ def train_model(parameters, arrhythmia_flag):
         
         # for each batch in training data
         for batch_idx in range(n_train_batches):
-            print(f'\r\033[K  Training batch {batch_idx+1}/{n_train_batches}.', end='', flush=True) 
+            print(f'\r\033[K  Training batch {batch_idx+1}/{n_train_batches}', end='', flush=True) 
             # \r moves the cursor to the beginning of the line
             # \033[K clears from the cursor to the end of the line
             # end='' stay the same line
