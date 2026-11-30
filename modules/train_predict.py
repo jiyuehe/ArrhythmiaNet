@@ -93,7 +93,10 @@ def train_model(parameters, arrhythmia_flag):
         
         # for each batch in training data
         for batch_idx in range(n_train_batches):
-            print(f'\r\033[K  Training batch {batch_idx+1}/{n_train_batches}', end='', flush=True) 
+            if batch_idx != n_train_batches-1:
+                print(f'\r\033[K  Training batch {batch_idx+1}/{n_train_batches}', end='', flush=True) 
+            elif batch_idx == n_train_batches-1:
+                print(f'\r\033[K  Training batch {batch_idx+1}/{n_train_batches}', end='\n', flush=True) 
             # \r moves the cursor to the beginning of the line
             # \033[K clears from the cursor to the end of the line
             # end='' stay the same line
@@ -156,8 +159,10 @@ def train_model(parameters, arrhythmia_flag):
         # validation does not require gradient calculations since we are not updating model weights.
             # for each batch in validation data
             for batch_idx in range(n_validation_batches):
-                print(f'\r\033[K  Validation batch {batch_idx+1}/{n_validation_batches}', end='', flush=True)
-
+                if batch_idx != n_validation_batches-1:
+                    print(f'\r\033[K  Validation batch {batch_idx+1}/{n_validation_batches}', end='', flush=True)
+                elif batch_idx == n_validation_batches-1:
+                    print(f'\r\033[K  Validation batch {batch_idx+1}/{n_validation_batches}', end='\n', flush=True)
                 # load batch data
                 start_idx = batch_idx * parameters['batch_size']
                 end_idx = min((batch_idx + 1) * parameters['batch_size'], n_validation_samples)
@@ -208,8 +213,8 @@ def train_model(parameters, arrhythmia_flag):
             print(f'  no improvement for {epochs_without_improvement} epoch(s). min val loss: {best_loss*1000:.3f}e-3')
             
             if epochs_without_improvement >= parameters['early_stopping_patience']:
-                print(f"early stopping triggered after {epoch+1} epochs")
-                print(f"best validation loss: {best_loss*1000:.3f}e-3")
+                print(f"  early stopping triggered after {epoch+1} epochs")
+                print(f"  best validation loss: {best_loss*1000:.3f}e-3")
                 break
     
         epoch_end_time = time.time()
@@ -232,7 +237,10 @@ def predict(parameters, file_names_test, testing_data_flag, arrhythmia_flag):
     truths = [] # (n_out_channel, n_nodes of n_batch of atria)
     with torch.no_grad():
         for batch_idx in range(n_test_batches):
-            print(f'\r\033[K  Prediction batch {batch_idx+1}/{n_test_batches}', end='', flush=True)
+            if batch_idx != n_test_batches-1:
+                print(f'\r\033[K  Prediction batch {batch_idx+1}/{n_test_batches}', end='', flush=True)
+            elif batch_idx == n_test_batches-1:
+                print(f'\r\033[K  Prediction batch {batch_idx+1}/{n_test_batches}', end='\n', flush=True)
 
             start_idx = batch_idx * parameters['batch_size']
             end_idx = min((batch_idx + 1) * parameters['batch_size'], n_test_samples)
