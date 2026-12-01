@@ -35,7 +35,7 @@ clinical_file_paths = list(parameters['data_folder_patient'].glob('*_carto_cathe
 clinical_file_paths.sort(key=lambda file: int(file.name.split('_', 1)[0]))
 
 focal_patient_id = []#[10, 16, 40, 60, 89, 90, 91, 92, 94, 95, 99, 100, 101, 112]
-flutter_patient_id =  [19, 102, 107, 112, 114]
+flutter_patient_id =  [107]#[19, 102, 107, 112, 114]
 
 for data_id in range(len(clinical_file_paths)):
     file_path = clinical_file_paths[data_id]
@@ -52,6 +52,7 @@ for data_id in range(len(clinical_file_paths)):
     if not output_path.exists() and ((patient_id in focal_patient_id) or (patient_id in flutter_patient_id)):
         print(f'{name_prefix}, {data_id} of [0, {len(clinical_file_paths)}]')
     else:
+        print(f'already processed {name_prefix}, {data_id} of [0, {len(clinical_file_paths)}]')
         continue
 
     clinical_data_processed = modules.utility.load_npz_with_numpy2_pickle_compatibility(file_path, allow_pickle=True)
@@ -86,11 +87,13 @@ for data_id in range(len(clinical_file_paths)):
     electrode_positions = electrode_positions[valid_activation_times]
 
     # apply a window to preserve only a single activation: retain a 50 ms window centered on the activation, with a 25 ms cosine taper on each side
-    distance_from_activation = np.abs(np.arange(n_time)[None, :] - activation_times[:, None])
-    taper_fraction = np.clip((distance_from_activation - 25) / 25, 0, 1)
-    window = 0.5 * (1 + np.cos(np.pi * taper_fraction))
-    electrogram_qrs_subtracted_cleaned = electrogram_qrs_subtracted * window
-
+    electrogram_qrs_subtracted_cleaned = electrogram_qrs_subtracted
+    if map_type == 'focal':
+        distance_from_activation = np.abs(np.arange(n_time)[None, :] - activation_times[:, None])
+        taper_fraction = np.clip((distance_from_activation - 25) / 25, 0, 1)
+        window = 0.5 * (1 + np.cos(np.pi * taper_fraction))
+        electrogram_qrs_subtracted_cleaned = electrogram_qrs_subtracted * window
+        
     # remove those of small peak-to-peak electrogram_qrs_subtracted_cleaned
     minimum_peak_to_peak = 1 # unit: mV
     valid_peak_to_peak = (np.ptp(electrogram_qrs_subtracted_cleaned, axis=1) >= minimum_peak_to_peak)
