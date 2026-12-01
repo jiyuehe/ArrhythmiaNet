@@ -23,17 +23,6 @@ COMMON_DIR = Path('/home/j/Documents/box/codes/common')
 sys.path.insert(0, str(COMMON_DIR))
 import common
 
-# def voxelize_nodes(node):
-#     min_coords = np.floor(node.min(axis=0)).astype(int) # node.min(axis=0) returns a 1D array containing the minimum x, y, and z values across all points
-#     max_coords = np.ceil(node.max(axis=0)).astype(int) # node.max(axis=0) returns a 1D array containing the maximum x, y, and z values across all points
-#     grid_shape = max_coords - min_coords + 1
-#     grid_indices = (node - min_coords).astype(int)
-    
-#     voxels = np.zeros(grid_shape, dtype=bool)
-#     voxels[grid_indices[:,0], grid_indices[:,1], grid_indices[:,2]] = True
-
-#     return voxels, grid_indices
-
 def plot_loss_history(result_folder):
     loss_history_path = result_folder / 'loss_history.txt'
     train_loss_history = []
