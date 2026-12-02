@@ -154,33 +154,84 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
         temp = torch.cat([batch_indices, torch.from_numpy(node).int()], dim=1) # shape (n_nodes, 4) = [batch_indices | x | y | z]
         nodes_temp.append(temp)
 
+        # load target data
+        # ------------------------------
+        if data_type == 0: # simulation
+            if arrhythmia_flag == 0: # focal
+                activation_times = simulation_results['lat_voxel'].astype(np.float32)
+                y = normalize_to_unit_interval(activation_times)
+            elif arrhythmia_flag == 1: # flutter
+                activation_times = simulation_results['lat_voxel_woi'].astype(np.float32)
+                
+                y_normalized = normalize_to_unit_interval(activation_times)
+                phase = 2 * np.pi * y_normalized
+                y1 = np.sin(phase)
+                y2 = np.cos(phase)
+
+                no_value_mask = ~np.isfinite(activation_times)
+                y1 = np.where(no_value_mask, np.nan, y1)
+                y2 = np.where(no_value_mask, np.nan, y2)
+
+                y3 = no_value_mask.astype(np.float32)
+
+                y = np.stack((y1, y2, y3), axis=1)
+        elif data_type == 1: # clinical
+            activation_times = clinical_data['activation_time_on_voxel_interpolated'] # shape (n_nodes,). nan values indicate missing activation times
+            activation_times_normalized = normalize_to_unit_interval(activation_times)
+
+            if arrhythmia_flag == 0: # focal
+                y = activation_times_normalized
+            elif arrhythmia_flag == 1: # flutter
+                phase = 2 * np.pi * activation_times_normalized
+                y1 = np.sin(phase)
+                y2 = np.cos(phase)
+
+                no_value_mask = ~np.isfinite(activation_times)
+                y1 = np.where(no_value_mask, np.nan, y1)
+                y2 = np.where(no_value_mask, np.nan, y2)
+
+                y3 = no_value_mask.astype(np.float32)
+
+                y = np.stack((y1, y2, y3), axis=1)
+
+        y_temp.append(y)
+
         # load electrograms
         # ------------------------------
         if data_type == 0: # simulation
+            # load electrogram
             simulation_results = dict(np.load(data_folder_simulation / file_names[i], allow_pickle=False))
-        
-            x_electrode = simulation_results['electrogram_unipolar'][parameters['t_start']:parameters['t_end']:parameters['time_step'], :] # shape (t, n_node)
-            x_electrode = normalize_to_unit_interval(x_electrode)
+            x_electrode = simulation_results['electrogram_unipolar'][parameters['t_start']:parameters['t_end']:parameters['time_step'], :] # shape (t, n_electrode)
+
+            # electrograms on all nodes
+            electrode_id_on_voxel = simulation_results['electrode_id_on_voxel']
+            x = np.zeros((x_electrode.shape[0], n_nodes))
+            x[:,electrode_id_on_voxel] = x_electrode
 
             # none electrode voxel ids
             all_voxel_ids = np.arange(0,n_nodes)
-            electrode_id_on_voxel = simulation_results['electrode_id_on_voxel']
             non_e_id = np.setdiff1d(all_voxel_ids, electrode_id_on_voxel)
-
-            # electrograms on all nodes
-            x = np.zeros((x_electrode.shape[0], n_nodes))
-            x[:,electrode_id_on_voxel] = x_electrode
         elif data_type == 1: # clinical
-            # load data
+            # load electrogram
             clinical_data_file_name = name_prefixes[i] + '_clinical_data.npz'
             clinical_data = load_npz_with_numpy2_pickle_compatibility(data_folder_processed_clinical / clinical_data_file_name, allow_pickle=True)
-
             egm = clinical_data['electrogram_qrs_subtracted_cleaned_on_voxel'] # shape (n_node, t)
-            egm = egm.T # shape (t, n_node)
+            x = egm.T # shape (t, n_node)
+
+            # none electrode voxel ids
             electrode_mask = np.isfinite(egm).all(axis=0)
             non_e_id = np.flatnonzero(~electrode_mask)
-            x = np.zeros(egm.shape, dtype=np.float32)
-            x[:, electrode_mask] = normalize_to_unit_interval(egm[:, electrode_mask])
+
+        # normalize electrogram to unit interval
+        x = normalize_to_unit_interval(x)
+
+        # apply a window to preserve only a single activation: retain a 50 ms window centered on the activation, with a 25 ms cosine taper on each side
+        electrogram_qrs_subtracted_cleaned = electrogram_qrs_subtracted
+
+        distance_from_activation = np.abs(np.arange(n_time)[None, :] - activation_times[:, None])
+        taper_fraction = np.clip((distance_from_activation - 25) / 25, 0, 1)
+        window = 0.5 * (1 + np.cos(np.pi * taper_fraction))
+        electrogram_qrs_subtracted_cleaned = electrogram_qrs_subtracted * window
 
         # add a binary row to indicate non-electrode nodes as a mask
         new_row = np.ones((1, x.shape[1]), dtype=np.float32)
@@ -188,42 +239,7 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
         x = np.concatenate((x, new_row), axis=0)
         
         x_temp.append(x)
-        
-        # load target data
-        # ------------------------------
-        if data_type == 0: # simulation
-            if arrhythmia_flag == 0: # focal
-                y = simulation_results['lat_voxel'].astype(np.float32)
-                y = normalize_to_unit_interval(y)
-            elif arrhythmia_flag == 1: # flutter
-                y = simulation_results['lat_voxel_woi'].astype(np.float32)
-                no_value_mask = ~np.isfinite(y)
-                y_normalized = normalize_to_unit_interval(y)
-                phase = 2 * np.pi * y_normalized
-                y1 = np.sin(phase)
-                y2 = np.cos(phase)
-                y1 = np.where(no_value_mask, np.nan, y1)
-                y2 = np.where(no_value_mask, np.nan, y2)
-                y3 = no_value_mask.astype(np.float32)
-                y = np.stack((y1, y2, y3), axis=1)
-        elif data_type == 1: # clinical
-            if arrhythmia_flag == 0: # focal
-                y = clinical_data['activation_time_on_voxel_interpolated']
-                y = normalize_to_unit_interval(y)
-            elif arrhythmia_flag == 1: # flutter
-                y = clinical_data['activation_time_on_voxel_interpolated']
-                no_value_mask = ~np.isfinite(y)
-                y_normalized = normalize_to_unit_interval(y)
-                phase = 2 * np.pi * y_normalized
-                y1 = np.sin(phase)
-                y2 = np.cos(phase)
-                y1 = np.where(no_value_mask, np.nan, y1)
-                y2 = np.where(no_value_mask, np.nan, y2)
-                y3 = no_value_mask.astype(np.float32)
-                y = np.stack((y1, y2, y3), axis=1)
 
-        y_temp.append(y)
-            
     nodes_batch = torch.cat(nodes_temp, dim=0).to(parameters['device'])  # (batch * n_nodes, 4) = [batch_indices | x | y | z]
 
     # build feats_batch: (batch * n_nodes, t)
