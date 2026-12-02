@@ -119,7 +119,6 @@ def normalize_to_unit_interval(values):
         return ((values - min_value) / range_value).astype(np.float32)
 
     if values.ndim == 2:
-        # Normalize each node's time sequence independently (axis 0 = time).
         min_value = np.nanmin(values, axis=0, keepdims=True)
         max_value = np.nanmax(values, axis=0, keepdims=True)
         range_value = max_value - min_value
@@ -157,42 +156,29 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
         # load target data
         # ------------------------------
         if data_type == 0: # simulation
-            if arrhythmia_flag == 0: # focal
-                activation_times = simulation_results['lat_voxel'].astype(np.float32)
-                y = normalize_to_unit_interval(activation_times)
-            elif arrhythmia_flag == 1: # flutter
-                activation_times = simulation_results['lat_voxel_woi'].astype(np.float32)
-                
-                y_normalized = normalize_to_unit_interval(activation_times)
-                phase = 2 * np.pi * y_normalized
-                y1 = np.sin(phase)
-                y2 = np.cos(phase)
-
-                no_value_mask = ~np.isfinite(activation_times)
-                y1 = np.where(no_value_mask, np.nan, y1)
-                y2 = np.where(no_value_mask, np.nan, y2)
-
-                y3 = no_value_mask.astype(np.float32)
-
-                y = np.stack((y1, y2, y3), axis=1)
+            simulation_results = dict(np.load(data_folder_simulation / file_names[i], allow_pickle=False))
+            activation_times = simulation_results['lat_voxel'].astype(np.float32)
         elif data_type == 1: # clinical
+            clinical_data_file_name = name_prefixes[i] + '_clinical_data.npz'
+            clinical_data = load_npz_with_numpy2_pickle_compatibility(data_folder_processed_clinical / clinical_data_file_name, allow_pickle=True)
             activation_times = clinical_data['activation_time_on_voxel_interpolated'] # shape (n_nodes,). nan values indicate missing activation times
-            activation_times_normalized = normalize_to_unit_interval(activation_times)
+        
+        activation_times_normalized = normalize_to_unit_interval(activation_times)
 
-            if arrhythmia_flag == 0: # focal
-                y = activation_times_normalized
-            elif arrhythmia_flag == 1: # flutter
-                phase = 2 * np.pi * activation_times_normalized
-                y1 = np.sin(phase)
-                y2 = np.cos(phase)
+        if arrhythmia_flag == 0: # focal
+            y = activation_times_normalized
+        elif arrhythmia_flag == 1: # flutter
+            phase = 2 * np.pi * activation_times_normalized
+            y1 = np.sin(phase)
+            y2 = np.cos(phase)
 
-                no_value_mask = ~np.isfinite(activation_times)
-                y1 = np.where(no_value_mask, np.nan, y1)
-                y2 = np.where(no_value_mask, np.nan, y2)
+            no_value_mask = ~np.isfinite(activation_times)
+            y1 = np.where(no_value_mask, np.nan, y1)
+            y2 = np.where(no_value_mask, np.nan, y2)
 
-                y3 = no_value_mask.astype(np.float32)
+            y3 = no_value_mask.astype(np.float32)
 
-                y = np.stack((y1, y2, y3), axis=1)
+            y = np.stack((y1, y2, y3), axis=1)
 
         y_temp.append(y)
 
@@ -200,7 +186,6 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
         # ------------------------------
         if data_type == 0: # simulation
             # load electrogram
-            simulation_results = dict(np.load(data_folder_simulation / file_names[i], allow_pickle=False))
             x_electrode = simulation_results['electrogram_unipolar'][parameters['t_start']:parameters['t_end']:parameters['time_step'], :] # shape (t, n_electrode)
 
             # electrograms on all nodes
@@ -213,8 +198,6 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
             non_e_id = np.setdiff1d(all_voxel_ids, electrode_id_on_voxel)
         elif data_type == 1: # clinical
             # load electrogram
-            clinical_data_file_name = name_prefixes[i] + '_clinical_data.npz'
-            clinical_data = load_npz_with_numpy2_pickle_compatibility(data_folder_processed_clinical / clinical_data_file_name, allow_pickle=True)
             egm = clinical_data['electrogram_qrs_subtracted_cleaned_on_voxel'] # shape (n_node, t)
             x = egm.T # shape (t, n_node)
 
