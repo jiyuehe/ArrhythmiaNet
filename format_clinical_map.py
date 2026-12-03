@@ -155,7 +155,7 @@ for data_id in [2]:#range(len(clinical_file_paths)):
     voxel_normals = vertex_normals[vertex_id_of_voxel]
 
     # for each voxel, find an electrode only if there is electrode(s) along the "geometry's surface normal of that voxel", and find the closest such electrode if there are many.
-    electrode_id_of_voxel = np.full(n_voxel, -1, dtype=np.int64)
+    electrode_id_of_voxel = np.full(n_voxel, np.nan)
     pair_distance_squared_of_voxel = np.full(n_voxel, np.inf, dtype=np.float64)
     ray_tolerance = 1
     normal_distance_threshold = 10
@@ -188,7 +188,7 @@ for data_id in [2]:#range(len(clinical_file_paths)):
         pair_distance_squared_of_voxel[voxel_id] = (perpendicular[closest_id] ** 2 + longitudinal[closest_id] ** 2)
 
 
-    assigned_voxels = np.flatnonzero(electrode_id_of_voxel >= 0)
+    assigned_voxels = np.flatnonzero(np.isfinite(electrode_id_of_voxel))
     ordered_voxels = assigned_voxels[
         np.lexsort((
             assigned_voxels,
@@ -202,14 +202,18 @@ for data_id in [2]:#range(len(clinical_file_paths)):
         ordered_electrode_ids[1:] == ordered_electrode_ids[:-1]
     )
     voxels_to_unassign = ordered_voxels[duplicate_electrode_assignments]
-    electrode_id_of_voxel[voxels_to_unassign] = -1
+    electrode_id_of_voxel[voxels_to_unassign] = np.nan
     pair_distance_squared_of_voxel[voxels_to_unassign] = np.inf
 
     debug_plot = 1
     if debug_plot == 1:
         # show electrodes in gray, the associated voxels in black, and draw a line linking the electrode-voxel pairs
         modules.clinical_data_plots.electrode_voxel_mapping(electrode_id_of_voxel, voxel, electrode_positions, parameters, file_path, geometry)
-#%%
+
+    # voxel_id_of_electrode: for each electrode, store the voxel id that it is assigned to, or NaN if unassigned
+    voxel_id_of_electrode = np.full(electrode_positions.shape[0], np.nan)
+    paired_voxel_ids = np.flatnonzero(np.isfinite(electrode_id_of_voxel))
+    voxel_id_of_electrode[electrode_id_of_voxel[paired_voxel_ids].astype(np.int64)] = paired_voxel_ids
 
 
 
@@ -220,7 +224,7 @@ for data_id in [2]:#range(len(clinical_file_paths)):
 
     # interpolate from the valid electrode voxels to all voxels
     def interpolate_voxel_field(values):
-        valid_source_voxels = np.flatnonzero(electrode_id_of_voxel >= 0)
+        valid_source_voxels = np.flatnonzero(np.isfinite(electrode_id_of_voxel))
         if valid_source_voxels.size == 0:
             return values
 
@@ -291,10 +295,10 @@ for data_id in [2]:#range(len(clinical_file_paths)):
     processed_clinical_data['activation_times'] = activation_times # of electrodes
     processed_clinical_data['electrogram'] = electrogram # of electrodes
     processed_clinical_data['electrogram_qrs_subtracted'] = electrogram_qrs_subtracted # of electrodes
-
-
-
     processed_clinical_data['voxel_id_of_electrode'] = voxel_id_of_electrode
+
+
+    
     processed_clinical_data['activation_time_interpolated'] = activation_time_on_voxel_interpolated # of all voxels
     
     np.savez(output_path, **processed_clinical_data)

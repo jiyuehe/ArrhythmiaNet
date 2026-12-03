@@ -240,8 +240,8 @@ def electrode_positions_and_activation_color(
 
 def electrode_voxel_mapping(electrode_id_on_voxel, voxel_points, electrode_positions, parameters, file_path, geometry):
     # show electrodes in gray, the associated voxels in black, and draw a line linking the electrode-voxel pairs
-    paired_voxel_ids = np.flatnonzero(electrode_id_on_voxel >= 0)
-    paired_electrode_ids = electrode_id_on_voxel[paired_voxel_ids]
+    paired_voxel_ids = np.flatnonzero(np.isfinite(electrode_id_on_voxel))
+    paired_electrode_ids = electrode_id_on_voxel[paired_voxel_ids].astype(np.int64)
 
     valid_pairs = (
         np.isfinite(voxel_points[paired_voxel_ids]).all(axis=1)
