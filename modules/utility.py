@@ -220,7 +220,7 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
         x = normalize_to_unit_interval(x)
 
         # plot some of the electrograms for debugging
-        debug_plot = 0
+        debug_plot = 0 
         if debug_plot == 1:
             ids = voxel_id_of_electrode[np.random.choice(len(voxel_id_of_electrode), size=3, replace=False)]
             plt.figure(figsize=(10, 6))
