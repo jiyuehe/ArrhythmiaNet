@@ -16,6 +16,7 @@
 import numpy as np
 import torch
 import sys
+import matplotlib.pyplot as plt
 
 try:
     import MinkowskiEngine as ME
@@ -185,8 +186,8 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
         # load electrograms
         # ------------------------------
         if data_type == 0: # simulation
-            file_names_electrogram_results = name_prefixes[i] + '_electrogram_results.npz'
-            electrogram_results = dict(np.load(data_folder_simulation / file_names_electrogram_results, allow_pickle=False))
+            file_names_electrogram_results = data_folder_simulation / file_names[i].replace('_simulation_results_', '_electrogram_results_')
+            electrogram_results = dict(np.load(file_names_electrogram_results, allow_pickle=False))
 
             # load electrogram
             x_electrode = electrogram_results['electrogram_unipolar'][parameters['t_start']:parameters['t_end']:parameters['time_step'], :] # shape (t, n_electrode)
@@ -216,6 +217,19 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
         taper_fraction = np.clip((distance_from_activation - 25) / 25, 0, 1)
         window = 0.5 * (1 + np.cos(np.pi * taper_fraction))
         x = x * window
+
+        # plot some of the electrograms for debugging
+        debug_plot = 1
+        if debug_plot == 1:
+            plt.figure(figsize=(10, 6))
+            for j in [0, 10, 100, 300, 600]:
+                plt.plot(x[:, j], label=f'Node {j}')
+            plt.title(f'Electrograms for Simulation {i}')
+            plt.xlabel('Time (ms)')
+            plt.ylabel('Normalized Amplitude')
+            plt.legend()
+            plt.show()
+            plt.savefig(f'electrograms_simulation_{i}.png')
 
         # add a binary row to indicate non-electrode nodes as a mask
         new_row = np.ones((1, x.shape[1]), dtype=np.float32)
