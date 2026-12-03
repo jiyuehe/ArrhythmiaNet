@@ -37,7 +37,7 @@ clinical_file_paths.sort(key=lambda file: int(file.name.split('_', 1)[0]))
 focal_patient_id = []#[10, 16, 40, 60, 89, 90, 91, 92, 94, 95, 99, 100, 101, 112]
 flutter_patient_id =  [19]#[19, 102, 107, 112, 114]
 
-for data_id in range(len(clinical_file_paths)):
+for data_id in [2]:#range(len(clinical_file_paths)):
     file_path = clinical_file_paths[data_id]
     name_prefix = file_path.stem.replace('_carto_catheter_processed', '')
     patient_id = int(name_prefix.split('_', 1)[0])
@@ -55,6 +55,8 @@ for data_id in range(len(clinical_file_paths)):
         print(f'already processed {name_prefix}, {data_id} of [0, {len(clinical_file_paths)}]')
         continue
 
+    # load the processed and original clinical data
+    # ------------------------------
     clinical_data_processed = modules.utility.load_npz_with_numpy2_pickle_compatibility(file_path, allow_pickle=True)
 
     file_path_2 = file_path.with_name(file_path.name.replace('_processed', ''))
@@ -62,97 +64,73 @@ for data_id in range(len(clinical_file_paths)):
 
     # electrode positions
     electrode_positions = clinical_data_processed['electrode_positions'] # (n_segment, n_electrode, 3)
+    electrode_positions = electrode_positions.reshape(-1, 3) # (total_electrodes, 3)
 
     # activation times
-    activation_times = np.asarray(
-        clinical_data_processed['mapping_electrogram_unipolar_activation_within_woi'].tolist()
-    ).reshape(-1) # (total_electrodes,) 
+    activation_times = np.asarray(clinical_data_processed['mapping_electrogram_unipolar_activation_within_woi'].tolist()).reshape(-1) # (total_electrodes,) 
     activation_times = np.where(activation_times == 0, np.nan, activation_times)
 
     # electrogram 
-    electrogram_qrs_subtracted = clinical_data_processed['mapping_electrogram_unipolar_qrs_subtracted']
-    electrogram = clinical_data_original['mapping_electrogram_unipolar']
-
-    # reshape data
-    n_segment, n_time, n_electrode = electrogram_qrs_subtracted.shape
-    electrogram_qrs_subtracted = electrogram_qrs_subtracted.transpose(0, 2, 1).reshape(-1, n_time) # (total_electrodes, n_time)
+    electrogram = clinical_data_original['mapping_electrogram_unipolar'] # (n_segment, 2500, n_electrode)
+    n_segment, n_time, n_electrode = electrogram.shape
     electrogram = electrogram.transpose(0, 2, 1).reshape(-1, n_time) # (total_electrodes, n_time)
-    electrode_positions = electrode_positions.reshape(-1, 3) # (total_electrodes, 3)
 
+    electrogram_qrs_subtracted = clinical_data_processed['mapping_electrogram_unipolar_qrs_subtracted']
+    electrogram_qrs_subtracted = electrogram_qrs_subtracted.transpose(0, 2, 1).reshape(-1, n_time) # (total_electrodes, n_time)
+
+    # clean up data
+    # ------------------------------
     # remove those nan activation_times, and the associated electrogram, electrogram_qrs_subtracted, electrode_positions
     valid_activation_times = ~np.isnan(activation_times)
     activation_times = activation_times[valid_activation_times]
     electrogram = electrogram[valid_activation_times]
     electrogram_qrs_subtracted = electrogram_qrs_subtracted[valid_activation_times]
     electrode_positions = electrode_positions[valid_activation_times]
-
-    # # apply a window to preserve only a single activation: retain a 50 ms window centered on the activation, with a 25 ms cosine taper on each side
-    # electrogram_qrs_subtracted_cleaned = electrogram_qrs_subtracted
-    # if map_type == 'focal':
-    #     distance_from_activation = np.abs(np.arange(n_time)[None, :] - activation_times[:, None])
-    #     taper_fraction = np.clip((distance_from_activation - 25) / 25, 0, 1)
-    #     window = 0.5 * (1 + np.cos(np.pi * taper_fraction))
-    #     electrogram_qrs_subtracted_cleaned = electrogram_qrs_subtracted * window
-        
-    # remove those of small peak-to-peak electrogram_qrs_subtracted_cleaned
+    
+    # remove those of small peak-to-peak electrogram_qrs_subtracted
     minimum_peak_to_peak = 1 # unit: mV
-    valid_peak_to_peak = (np.ptp(electrogram_qrs_subtracted_cleaned, axis=1) >= minimum_peak_to_peak)
+    valid_peak_to_peak = (np.ptp(electrogram_qrs_subtracted, axis=1) >= minimum_peak_to_peak)
     activation_times = activation_times[valid_peak_to_peak]
     electrogram = electrogram[valid_peak_to_peak]
     electrogram_qrs_subtracted = electrogram_qrs_subtracted[valid_peak_to_peak]
-    electrogram_qrs_subtracted_cleaned = electrogram_qrs_subtracted_cleaned[valid_peak_to_peak]
     electrode_positions = electrode_positions[valid_peak_to_peak]
 
+    # grab data within the window of interest
+    # ------------------------------
     # electrogram window of interest
     egm_length = 500
     woi_start = int(np.min(activation_times))
     woi_end = int(woi_start + egm_length) # unit: ms
 
-    # shift the electrogram to start with the earliest activation. because the focal simulation was like that.
+    # shift the electrogram to start with the earliest activation. because the focal simulation was like that
     activation_times = activation_times - woi_start
     electrogram = electrogram[:,woi_start:woi_end]
-    electrogram_qrs_subtracted_cleaned = electrogram_qrs_subtracted_cleaned[:,woi_start:woi_end]
+    electrogram_qrs_subtracted = electrogram_qrs_subtracted[:,woi_start:woi_end]
 
     debug_plot = 1
     if debug_plot == 1:
         # plot some electrograms with their activation markers
-        modules.clinical_data_plots.electrogram_and_activation(activation_times, electrogram, egm_length, electrogram_qrs_subtracted_cleaned, file_path, parameters)
+        modules.clinical_data_plots.electrogram_and_activation(activation_times, electrogram, egm_length, electrogram_qrs_subtracted, file_path, parameters)
 
     debug_plot = 1
     if debug_plot == 1:
         # plot electrodes colored by activation time
-        modules.clinical_data_plots.electrode_positions_and_activation_color(
-            electrode_positions,
-            activation_times,
-            file_path,
-            parameters,
-            'electrode',
-            map_type
-        )
+        modules.clinical_data_plots.electrode_positions_and_activation_color(electrode_positions, activation_times, file_path, parameters, 'electrode', map_type)
 
-    # assign electrode data to atrial voxels
+    # project electrode to voxel 
+    # NOTE: 
+    # not all voxels will have an electrode assigned to them
+    # not all electrodes will be prjected to a voxel
+    # ------------------------------
     file_path_3 = parameters['mesh_npz'] / f'{name_prefix}_mesh.npz'
     geometry = modules.utility.load_npz_with_numpy2_pickle_compatibility(file_path_3, allow_pickle=True)
-
     voxel = geometry['voxel']
-
-    # for each voxel, find an electrode only if there is electrode(s) along the "geometry's surface normal of that voxel", and find the closest such electrode if there are many.
     n_voxel = voxel.shape[0]
-    electrode_id_on_voxel = np.full(n_voxel, -1, dtype=np.int64)
-    pair_distance_squared_on_voxel = np.full(n_voxel, np.inf, dtype=np.float64)
-    activation_time_on_voxel = np.full(n_voxel, np.nan, dtype=np.float32)
-    activation_time_on_voxel_interpolated = np.full(n_voxel, np.nan, dtype=np.float32)
-    electrogram_on_voxel = np.full((n_voxel, egm_length), np.nan, dtype=np.float32)
-    electrogram_qrs_subtracted_cleaned_on_voxel = np.full((n_voxel, egm_length), np.nan, dtype=np.float32)
 
-    # use face normals from the refined geometry when available. each voxel is matched to the refined vertex stored in vertex_id_of_voxel.
-    voxel_normals = np.full((n_voxel, 3), np.nan, dtype=np.float64)
-
-    # if 'vertex' in geometry and 'face' in geometry and 'vertex_id_of_voxel' in geometry:
+    # vertex normal of the trianguler mesh
     vertex = np.asarray(geometry['vertex'], dtype=np.float64)
     face = np.asarray(geometry['face'], dtype=np.int64)
-    vertex_id_of_voxel = np.asarray(geometry['vertex_id_of_voxel'], dtype=np.int64)
-
+    
     face_vertices = vertex[face]
     face_normals = np.cross(
         face_vertices[:, 1] - face_vertices[:, 0],
@@ -163,6 +141,25 @@ for data_id in range(len(clinical_file_paths)):
     np.add.at(vertex_normals, face[:, 0], face_normals)
     np.add.at(vertex_normals, face[:, 1], face_normals)
     np.add.at(vertex_normals, face[:, 2], face_normals)
+
+
+
+
+    # for each voxel, find an electrode only if there is electrode(s) along the "geometry's surface normal of that voxel", and find the closest such electrode if there are many.
+    electrode_id_on_voxel = np.full(n_voxel, -1, dtype=np.int64)
+    pair_distance_squared_on_voxel = np.full(n_voxel, np.inf, dtype=np.float64)
+    activation_time_on_voxel = np.full(n_voxel, np.nan, dtype=np.float32)
+    activation_time_on_voxel_interpolated = np.full(n_voxel, np.nan, dtype=np.float32)
+    electrogram_on_voxel = np.full((n_voxel, egm_length), np.nan, dtype=np.float32)
+    electrogram_qrs_subtracted_cleaned_on_voxel = np.full((n_voxel, egm_length), np.nan, dtype=np.float32)
+
+
+    voxel_normals = np.full((n_voxel, 3), np.nan, dtype=np.float64)
+
+
+    vertex_id_of_voxel = np.asarray(geometry['vertex_id_of_voxel'], dtype=np.int64)
+
+
 
     normal_lengths = np.linalg.norm(vertex_normals, axis=1)
     valid_normals = normal_lengths > 0
@@ -234,26 +231,12 @@ for data_id in range(len(clinical_file_paths)):
     debug_plot = 1
     if debug_plot == 1:
         # show electrodes in gray, the associated voxels in black, and draw a line linking the electrode-voxel pairs
-        modules.clinical_data_plots.electrode_voxel_mapping(
-            electrode_id_on_voxel,
-            voxel,
-            electrode_positions,
-            parameters,
-            file_path,
-            geometry,
-        )
+        modules.clinical_data_plots.electrode_voxel_mapping(electrode_id_on_voxel, voxel, electrode_positions, parameters, file_path, geometry)
 
     debug_plot = 0
     if debug_plot == 1:
         # show all electrode voxels: electrodes in colors
-        modules.clinical_data_plots.electrode_positions_and_activation_color(
-            voxel,
-            activation_time_on_voxel,
-            file_path,
-            parameters,
-            'voxel',
-            map_type
-        )
+        modules.clinical_data_plots.electrode_positions_and_activation_color(voxel, activation_time_on_voxel, file_path, parameters, 'voxel', map_type)
 
     # interpolate from the valid electrode voxels to all voxels
     def interpolate_voxel_field(values):
@@ -320,22 +303,20 @@ for data_id in range(len(clinical_file_paths)):
     debug_plot = 1
     if debug_plot == 1:
         # show interpolated map on all voxels
-        modules.clinical_data_plots.electrode_positions_and_activation_color(
-            voxel,
-            activation_time_on_voxel_interpolated,
-            file_path,
-            parameters,
-            'voxel_interpolated',
-            map_type
-        )
+        modules.clinical_data_plots.electrode_positions_and_activation_color(voxel, activation_time_on_voxel_interpolated, file_path, parameters, 'voxel_interpolated', map_type)
 
     # save the variable
     processed_clinical_data = {}
-    processed_clinical_data['voxel'] = voxel
-    processed_clinical_data['activation_time_on_voxel'] = activation_time_on_voxel
-    processed_clinical_data['activation_time_on_voxel_interpolated'] = activation_time_on_voxel_interpolated
-    processed_clinical_data['electrogram_on_voxel'] = electrogram_on_voxel
-    processed_clinical_data['electrogram_qrs_subtracted_cleaned_on_voxel'] = electrogram_qrs_subtracted_cleaned_on_voxel
+    processed_clinical_data['electrode_positions'] = electrode_positions # of electrodes
+    processed_clinical_data['activation_times'] = activation_times # of electrodes
+    processed_clinical_data['electrogram'] = electrogram # of electrodes
+    processed_clinical_data['electrogram_qrs_subtracted'] = electrogram_qrs_subtracted # of electrodes
+
+
+
+    processed_clinical_data['voxel_id_of_electrode'] = voxel_id_of_electrode
+    processed_clinical_data['activation_time_interpolated'] = activation_time_on_voxel_interpolated # of all voxels
+    
     np.savez(output_path, **processed_clinical_data)
 
 #%%

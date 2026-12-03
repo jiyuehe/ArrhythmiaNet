@@ -157,7 +157,7 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
         # ------------------------------
         if data_type == 0: # simulation
             simulation_results = dict(np.load(data_folder_simulation / file_names[i], allow_pickle=False))
-            activation_times = simulation_results['lat_voxel'].astype(np.float32)
+            activation_times = simulation_results['lat_voxel'].astype(np.float32) # shape (n_nodes,). nan values indicate missing activation times
         elif data_type == 1: # clinical
             clinical_data_file_name = name_prefixes[i] + '_clinical_data.npz'
             clinical_data = load_npz_with_numpy2_pickle_compatibility(data_folder_processed_clinical / clinical_data_file_name, allow_pickle=True)
@@ -185,11 +185,13 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
         # load electrograms
         # ------------------------------
         if data_type == 0: # simulation
+            electrogram_results
+
             # load electrogram
-            x_electrode = simulation_results['electrogram_unipolar'][parameters['t_start']:parameters['t_end']:parameters['time_step'], :] # shape (t, n_electrode)
+            x_electrode = electrogram_results['electrogram_unipolar'][parameters['t_start']:parameters['t_end']:parameters['time_step'], :] # shape (t, n_electrode)
 
             # electrograms on all nodes
-            electrode_id_on_voxel = simulation_results['electrode_id_on_voxel']
+            electrode_id_on_voxel = electrogram_results['voxel_id_of_electrode']
             x = np.zeros((x_electrode.shape[0], n_nodes))
             x[:,electrode_id_on_voxel] = x_electrode
 
@@ -198,8 +200,8 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
             non_e_id = np.setdiff1d(all_voxel_ids, electrode_id_on_voxel)
         elif data_type == 1: # clinical
             # load electrogram
-            egm = clinical_data['electrogram_qrs_subtracted_cleaned_on_voxel'] # shape (n_node, t)
-            x = egm.T # shape (t, n_node)
+            egm = clinical_data['electrogram_qrs_subtracted_cleaned_on_voxel'] # shape (n_electrode, t)
+            x = egm.T # shape (t, n_electrode)
 
             # none electrode voxel ids
             electrode_mask = np.isfinite(egm).all(axis=0)
