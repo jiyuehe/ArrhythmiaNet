@@ -22,63 +22,35 @@ from scipy.interpolate import griddata
 from scipy.spatial import QhullError
 
 #%%
-# interpolate from the valid electrode voxels to all voxels
-def interpolate_voxel_field(values):
-    valid_source_voxels = np.flatnonzero(np.isfinite(electrode_id_of_voxel))
-    if valid_source_voxels.size == 0:
-        return values
+# interpolate activation times from mapped electrodes to all voxels
+def interpolate_voxel_field(activation_times, voxel, voxel_id_of_electrode):
+    valid_electrodes = np.isfinite(activation_times) & np.isfinite(voxel_id_of_electrode)
+    if not np.any(valid_electrodes):
+        return np.full(voxel.shape[0], np.nan)
 
-    source_values = values[valid_source_voxels]
-    source_values = np.asarray(source_values)
-    if source_values.ndim == 1:
-        finite_source = np.isfinite(source_values)
-    else:
-        finite_source = np.isfinite(source_values).all(axis=1)
-    valid_source_voxels = valid_source_voxels[finite_source]
-    if valid_source_voxels.size == 0:
-        return values
+    source_voxel_ids = voxel_id_of_electrode[valid_electrodes].astype(np.int64)
+    source_points = voxel[source_voxel_ids]
+    source_values = activation_times[valid_electrodes]
 
-    source_points = voxel[valid_source_voxels]
-    source_values = values[valid_source_voxels]
+    linear_values = None
+    if source_voxel_ids.size >= 4:
+        try:
+            linear_values = griddata(source_points, source_values, voxel, method='linear')
+        except (QhullError, ValueError):
+            pass
 
-    try:
-        linear_values = griddata(
-            source_points,
-            source_values,
-            voxel,
-            method='linear',
+    interpolated = (
+        np.full(voxel.shape[0], np.nan)
+        if linear_values is None else np.asarray(linear_values)
+    )
+    missing = ~np.isfinite(interpolated)
+    if np.any(missing):
+        interpolated[missing] = griddata(
+            source_points, source_values, voxel[missing], method='nearest'
         )
-    except (QhullError, ValueError):
-        linear_values = None
+    interpolated[source_voxel_ids] = source_values
 
-    if valid_source_voxels.size < 4 or linear_values is None:
-        return griddata(
-            source_points,
-            source_values,
-            voxel,
-            method='nearest',
-        )
-
-    linear_values = np.asarray(linear_values)
-    if source_values.ndim == 1:
-        missing = ~np.isfinite(linear_values)
-        if np.any(missing):
-            linear_values[missing] = griddata(
-                source_points,
-                source_values,
-                voxel[missing],
-                method='nearest',
-            )
-    else:
-        missing = ~np.isfinite(linear_values).all(axis=1)
-        if np.any(missing):
-            linear_values[missing] = griddata(
-                source_points,
-                source_values,
-                voxel[missing],
-                method='nearest',
-            )
-    return linear_values
+    return interpolated
 
 #%%
 parameters = {}
@@ -283,7 +255,7 @@ for data_id in [2]:#range(len(clinical_file_paths)):
 
     # interpolate activation times to all voxels
     # ------------------------------
-    activation_time_interpolated = interpolate_voxel_field(activation_times)
+    activation_time_interpolated = interpolate_voxel_field(activation_times, voxel, voxel_id_of_electrode)
 
     debug_plot = 1
     if debug_plot == 1:
