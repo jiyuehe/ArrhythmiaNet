@@ -22,6 +22,65 @@ from scipy.interpolate import griddata
 from scipy.spatial import QhullError
 
 #%%
+# interpolate from the valid electrode voxels to all voxels
+def interpolate_voxel_field(values):
+    valid_source_voxels = np.flatnonzero(np.isfinite(electrode_id_of_voxel))
+    if valid_source_voxels.size == 0:
+        return values
+
+    source_values = values[valid_source_voxels]
+    source_values = np.asarray(source_values)
+    if source_values.ndim == 1:
+        finite_source = np.isfinite(source_values)
+    else:
+        finite_source = np.isfinite(source_values).all(axis=1)
+    valid_source_voxels = valid_source_voxels[finite_source]
+    if valid_source_voxels.size == 0:
+        return values
+
+    source_points = voxel[valid_source_voxels]
+    source_values = values[valid_source_voxels]
+
+    try:
+        linear_values = griddata(
+            source_points,
+            source_values,
+            voxel,
+            method='linear',
+        )
+    except (QhullError, ValueError):
+        linear_values = None
+
+    if valid_source_voxels.size < 4 or linear_values is None:
+        return griddata(
+            source_points,
+            source_values,
+            voxel,
+            method='nearest',
+        )
+
+    linear_values = np.asarray(linear_values)
+    if source_values.ndim == 1:
+        missing = ~np.isfinite(linear_values)
+        if np.any(missing):
+            linear_values[missing] = griddata(
+                source_points,
+                source_values,
+                voxel[missing],
+                method='nearest',
+            )
+    else:
+        missing = ~np.isfinite(linear_values).all(axis=1)
+        if np.any(missing):
+            linear_values[missing] = griddata(
+                source_points,
+                source_values,
+                voxel[missing],
+                method='nearest',
+            )
+    return linear_values
+
+#%%
 parameters = {}
 parameters['data_folder_patient'] = Path('/home/j/Documents/box/carto3_files/data_npz/good')
 parameters['result'] = Path(__file__).resolve().parent / 'result'
@@ -210,96 +269,36 @@ for data_id in [2]:#range(len(clinical_file_paths)):
         # show electrodes in gray, the associated voxels in black, and draw a line linking the electrode-voxel pairs
         modules.clinical_data_plots.electrode_voxel_mapping(electrode_id_of_voxel, voxel, electrode_positions, parameters, file_path, geometry)
 
-    # voxel_id_of_electrode: for each electrode, store the voxel id that it is assigned to, or NaN if unassigned
+    # voxel_id_of_electrode: shape (n_electrode,), for each electrode, store the voxel id that it is assigned to, or NaN if unassigned
     voxel_id_of_electrode = np.full(electrode_positions.shape[0], np.nan)
     paired_voxel_ids = np.flatnonzero(np.isfinite(electrode_id_of_voxel))
     voxel_id_of_electrode[electrode_id_of_voxel[paired_voxel_ids].astype(np.int64)] = paired_voxel_ids
 
-
-
-    debug_plot = 0
+    debug_plot = 1
     if debug_plot == 1:
-        # show all electrode voxels: electrodes in colors
-        modules.clinical_data_plots.electrode_positions_and_activation_color(voxel, activation_time_on_voxel, file_path, parameters, 'voxel', map_type)
+        # show all electrode voxels in colors according to activation times
+        mapped_electrodes = np.isfinite(voxel_id_of_electrode)
+        mapped_voxel_ids = voxel_id_of_electrode[mapped_electrodes].astype(np.int64)
+        modules.clinical_data_plots.electrode_positions_and_activation_color(voxel[mapped_voxel_ids, :], activation_times[mapped_electrodes], file_path, parameters, 'voxel', map_type)
 
-    # interpolate from the valid electrode voxels to all voxels
-    def interpolate_voxel_field(values):
-        valid_source_voxels = np.flatnonzero(np.isfinite(electrode_id_of_voxel))
-        if valid_source_voxels.size == 0:
-            return values
-
-        source_values = values[valid_source_voxels]
-        source_values = np.asarray(source_values)
-        if source_values.ndim == 1:
-            finite_source = np.isfinite(source_values)
-        else:
-            finite_source = np.isfinite(source_values).all(axis=1)
-        valid_source_voxels = valid_source_voxels[finite_source]
-        if valid_source_voxels.size == 0:
-            return values
-
-        source_points = voxel[valid_source_voxels]
-        source_values = values[valid_source_voxels]
-
-        try:
-            linear_values = griddata(
-                source_points,
-                source_values,
-                voxel,
-                method='linear',
-            )
-        except (QhullError, ValueError):
-            linear_values = None
-
-        if valid_source_voxels.size < 4 or linear_values is None:
-            return griddata(
-                source_points,
-                source_values,
-                voxel,
-                method='nearest',
-            )
-
-        linear_values = np.asarray(linear_values)
-        if source_values.ndim == 1:
-            missing = ~np.isfinite(linear_values)
-            if np.any(missing):
-                linear_values[missing] = griddata(
-                    source_points,
-                    source_values,
-                    voxel[missing],
-                    method='nearest',
-                )
-        else:
-            missing = ~np.isfinite(linear_values).all(axis=1)
-            if np.any(missing):
-                linear_values[missing] = griddata(
-                    source_points,
-                    source_values,
-                    voxel[missing],
-                    method='nearest',
-                )
-        return linear_values
-
-    activation_time_on_voxel_interpolated[:] = interpolate_voxel_field(
-        activation_time_on_voxel
-    )
+    # interpolate activation times to all voxels
+    # ------------------------------
+    activation_time_interpolated = interpolate_voxel_field(activation_times)
 
     debug_plot = 1
     if debug_plot == 1:
         # show interpolated map on all voxels
-        modules.clinical_data_plots.electrode_positions_and_activation_color(voxel, activation_time_on_voxel_interpolated, file_path, parameters, 'voxel_interpolated', map_type)
+        modules.clinical_data_plots.electrode_positions_and_activation_color(voxel, activation_time_interpolated, file_path, parameters, 'voxel_interpolated', map_type)
 
     # save the variable
+    # ------------------------------
     processed_clinical_data = {}
     processed_clinical_data['electrode_positions'] = electrode_positions # of electrodes
     processed_clinical_data['activation_times'] = activation_times # of electrodes
     processed_clinical_data['electrogram'] = electrogram # of electrodes
     processed_clinical_data['electrogram_qrs_subtracted'] = electrogram_qrs_subtracted # of electrodes
     processed_clinical_data['voxel_id_of_electrode'] = voxel_id_of_electrode
-
-
-    
-    processed_clinical_data['activation_time_interpolated'] = activation_time_on_voxel_interpolated # of all voxels
+    processed_clinical_data['activation_time_interpolated'] = activation_time_interpolated # of all voxels
     
     np.savez(output_path, **processed_clinical_data)
 

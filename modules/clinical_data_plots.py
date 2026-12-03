@@ -221,9 +221,9 @@ def electrode_positions_and_activation_color(
         scene={
             'aspectmode': 'data',
             'camera': {'eye': CAMERA_EYE},
-            'xaxis': {'visible': True, 'showgrid': True},
-            'yaxis': {'visible': True, 'showgrid': True},
-            'zaxis': {'visible': True, 'showgrid': True},
+            'xaxis': {'visible': False},
+            'yaxis': {'visible': False},
+            'zaxis': {'visible': False},
         },
         template='plotly_white',
     )
