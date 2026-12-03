@@ -238,14 +238,7 @@ def electrode_positions_and_activation_color(
     )
     common.crop_image(parameters['processed_clinical_data'] / f'{figure_stem}_activation_map_{suffix}.png')
 
-def electrode_voxel_mapping(
-    electrode_id_on_voxel,
-    voxel_points,
-    electrode_positions,
-    parameters,
-    file_path,
-    geometry,
-):
+def electrode_voxel_mapping(electrode_id_on_voxel, voxel_points, electrode_positions, parameters, file_path, geometry):
     # show electrodes in gray, the associated voxels in black, and draw a line linking the electrode-voxel pairs
     paired_voxel_ids = np.flatnonzero(electrode_id_on_voxel >= 0)
     paired_electrode_ids = electrode_id_on_voxel[paired_voxel_ids]
@@ -273,22 +266,19 @@ def electrode_voxel_mapping(
             k=mesh_faces[:, 2],
             name='Refined mesh',
             color='lightgray',
-            opacity=0.3,
+            opacity=0.2,
             hoverinfo='skip',
         )
     )
 
-    valid_electrodes = np.isfinite(electrode_positions).all(axis=1)
     mapping_fig.add_trace(
         go.Scatter3d(
-            x=electrode_positions[valid_electrodes, 0],
-            y=electrode_positions[valid_electrodes, 1],
-            z=electrode_positions[valid_electrodes, 2],
+            x=electrode_positions[:, 0],
+            y=electrode_positions[:, 1],
+            z=electrode_positions[:, 2],
             mode='markers',
             name='Electrodes',
-            marker={'size': 3, 'color': 'lightgray'},
-            text=[f'Electrode {electrode_id}' for electrode_id in np.flatnonzero(valid_electrodes)],
-            hovertemplate='%{text}<extra></extra>',
+            marker={'size': 3, 'color': 'blue'},
         )
     )
 
@@ -301,14 +291,6 @@ def electrode_voxel_mapping(
                 mode='markers',
                 name='Associated voxels',
                 marker={'size': 3, 'color': 'black'},
-                text=[
-                    f'Voxel {voxel_id}<br>Electrode {electrode_id}'
-                    for voxel_id, electrode_id in zip(
-                        paired_voxel_ids,
-                        paired_electrode_ids,
-                    )
-                ],
-                hovertemplate='%{text}<extra></extra>',
             )
         )
 
@@ -341,9 +323,9 @@ def electrode_voxel_mapping(
         scene={
             'aspectmode': 'data',
             'camera': {'eye': CAMERA_EYE},
-            'xaxis': {'visible': True, 'showgrid': True},
-            'yaxis': {'visible': True, 'showgrid': True},
-            'zaxis': {'visible': True, 'showgrid': True},
+            'xaxis': {'visible': False},
+            'yaxis': {'visible': False},
+            'zaxis': {'visible': False},
         },
         template='plotly_white',
     )

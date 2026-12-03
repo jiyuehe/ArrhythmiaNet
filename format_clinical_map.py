@@ -130,7 +130,7 @@ for data_id in [2]:#range(len(clinical_file_paths)):
     # vertex normal of the trianguler mesh
     vertex = np.asarray(geometry['vertex'], dtype=np.float64)
     face = np.asarray(geometry['face'], dtype=np.int64)
-    
+
     face_vertices = vertex[face]
     face_normals = np.cross(
         face_vertices[:, 1] - face_vertices[:, 0],
@@ -142,42 +142,23 @@ for data_id in [2]:#range(len(clinical_file_paths)):
     np.add.at(vertex_normals, face[:, 1], face_normals)
     np.add.at(vertex_normals, face[:, 2], face_normals)
 
-
-
-
-    # for each voxel, find an electrode only if there is electrode(s) along the "geometry's surface normal of that voxel", and find the closest such electrode if there are many.
-    electrode_id_on_voxel = np.full(n_voxel, -1, dtype=np.int64)
-    pair_distance_squared_on_voxel = np.full(n_voxel, np.inf, dtype=np.float64)
-    activation_time_on_voxel = np.full(n_voxel, np.nan, dtype=np.float32)
-    activation_time_on_voxel_interpolated = np.full(n_voxel, np.nan, dtype=np.float32)
-    electrogram_on_voxel = np.full((n_voxel, egm_length), np.nan, dtype=np.float32)
-    electrogram_qrs_subtracted_cleaned_on_voxel = np.full((n_voxel, egm_length), np.nan, dtype=np.float32)
-
-
-    voxel_normals = np.full((n_voxel, 3), np.nan, dtype=np.float64)
-
-
-    vertex_id_of_voxel = np.asarray(geometry['vertex_id_of_voxel'], dtype=np.int64)
-
-
-
-    normal_lengths = np.linalg.norm(vertex_normals, axis=1)
-    valid_normals = normal_lengths > 0
+    normal_lengths = np.linalg.norm(vertex_normals, axis=1) # values are >= 0
+    valid_normals = normal_lengths > 0 # avoid division by zero when normalizing vertex normals
     vertex_normals[valid_normals] /= normal_lengths[valid_normals, None]
 
-    valid_voxel_vertices = (
-        (vertex_id_of_voxel >= 0)
-        & (vertex_id_of_voxel < vertex.shape[0])
-    )
-    voxel_normals[valid_voxel_vertices] = (
-        vertex_normals[vertex_id_of_voxel[valid_voxel_vertices]]
-    )
+    # for each voxel, find its nearest vertex
+    from scipy.spatial import cKDTree
+    tree = cKDTree(vertex)
+    _, vertex_id_of_voxel = tree.query(voxel, k=1)
 
-    spacing = float(np.asarray(geometry.get('Delta', 1.0)).reshape(-1)[0])
-    ray_tolerance = max(spacing, 1.0)
-    normal_distance_threshold = 15.0
-    electrode_positions = np.asarray(electrode_positions, dtype=np.float64)
+    # voxel normals will be assigned based on the vertex normals of the corresponding vertices
+    voxel_normals = vertex_normals[vertex_id_of_voxel]
 
+    # for each voxel, find an electrode only if there is electrode(s) along the "geometry's surface normal of that voxel", and find the closest such electrode if there are many.
+    electrode_id_of_voxel = np.full(n_voxel, -1, dtype=np.int64)
+    pair_distance_squared_of_voxel = np.full(n_voxel, np.inf, dtype=np.float64)
+    ray_tolerance = 1
+    normal_distance_threshold = 10
     for voxel_id, (point, normal) in enumerate(zip(voxel, voxel_normals)):
         if not np.isfinite(normal).all():
             continue
@@ -202,36 +183,35 @@ for data_id in [2]:#range(len(clinical_file_paths)):
             continue
 
         closest_id = candidate_ids[np.argmin(perpendicular[candidate_ids] ** 2 + longitudinal[candidate_ids] ** 2)]
-        electrode_id_on_voxel[voxel_id] = closest_id
-        pair_distance_squared_on_voxel[voxel_id] = (perpendicular[closest_id] ** 2 + longitudinal[closest_id] ** 2)
-        activation_time_on_voxel[voxel_id] = activation_times[closest_id]
-        electrogram_on_voxel[voxel_id] = electrogram[closest_id]
-        electrogram_qrs_subtracted_cleaned_on_voxel[voxel_id] = (electrogram_qrs_subtracted_cleaned[closest_id])
 
-    assigned_voxels = np.flatnonzero(electrode_id_on_voxel >= 0)
+        electrode_id_of_voxel[voxel_id] = closest_id
+        pair_distance_squared_of_voxel[voxel_id] = (perpendicular[closest_id] ** 2 + longitudinal[closest_id] ** 2)
+
+
+    assigned_voxels = np.flatnonzero(electrode_id_of_voxel >= 0)
     ordered_voxels = assigned_voxels[
         np.lexsort((
             assigned_voxels,
-            pair_distance_squared_on_voxel[assigned_voxels],
-            electrode_id_on_voxel[assigned_voxels],
+            pair_distance_squared_of_voxel[assigned_voxels],
+            electrode_id_of_voxel[assigned_voxels],
         ))
     ]
-    ordered_electrode_ids = electrode_id_on_voxel[ordered_voxels]
+    ordered_electrode_ids = electrode_id_of_voxel[ordered_voxels]
     duplicate_electrode_assignments = np.zeros(ordered_voxels.size, dtype=bool)
     duplicate_electrode_assignments[1:] = (
         ordered_electrode_ids[1:] == ordered_electrode_ids[:-1]
     )
     voxels_to_unassign = ordered_voxels[duplicate_electrode_assignments]
-    electrode_id_on_voxel[voxels_to_unassign] = -1
-    pair_distance_squared_on_voxel[voxels_to_unassign] = np.inf
-    activation_time_on_voxel[voxels_to_unassign] = np.nan
-    electrogram_on_voxel[voxels_to_unassign] = np.nan
-    electrogram_qrs_subtracted_cleaned_on_voxel[voxels_to_unassign] = np.nan
+    electrode_id_of_voxel[voxels_to_unassign] = -1
+    pair_distance_squared_of_voxel[voxels_to_unassign] = np.inf
 
     debug_plot = 1
     if debug_plot == 1:
         # show electrodes in gray, the associated voxels in black, and draw a line linking the electrode-voxel pairs
-        modules.clinical_data_plots.electrode_voxel_mapping(electrode_id_on_voxel, voxel, electrode_positions, parameters, file_path, geometry)
+        modules.clinical_data_plots.electrode_voxel_mapping(electrode_id_of_voxel, voxel, electrode_positions, parameters, file_path, geometry)
+#%%
+
+
 
     debug_plot = 0
     if debug_plot == 1:
@@ -240,7 +220,7 @@ for data_id in [2]:#range(len(clinical_file_paths)):
 
     # interpolate from the valid electrode voxels to all voxels
     def interpolate_voxel_field(values):
-        valid_source_voxels = np.flatnonzero(electrode_id_on_voxel >= 0)
+        valid_source_voxels = np.flatnonzero(electrode_id_of_voxel >= 0)
         if valid_source_voxels.size == 0:
             return values
 
