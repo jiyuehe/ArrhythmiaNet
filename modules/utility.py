@@ -208,28 +208,31 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
         all_voxel_ids = np.arange(0,n_nodes)
         non_e_id = np.setdiff1d(all_voxel_ids, voxel_id_of_electrode)
 
+        # apply a window to preserve only a single activation: retain a 50 ms window centered on the activation, with a 25 ms cosine taper on each side
+        n_time = x.shape[0]
+        distance_from_activation = np.abs(np.arange(n_time)[:, None] - activation_times[None, :])
+        taper_fraction = np.clip((distance_from_activation - 25) / 25, 0, 1)
+        window = 0.5 * (1 + np.cos(np.pi * taper_fraction))
+        window[:, ~np.isfinite(activation_times)] = 0
+        x = x * window
+
         # normalize electrogram to unit interval
         x = normalize_to_unit_interval(x)
 
-        # apply a window to preserve only a single activation: retain a 50 ms window centered on the activation, with a 25 ms cosine taper on each side
-        n_time = x.shape[0]
-        distance_from_activation = np.abs(np.arange(n_time)[None, :] - activation_times[:, None])
-        taper_fraction = np.clip((distance_from_activation - 25) / 25, 0, 1)
-        window = 0.5 * (1 + np.cos(np.pi * taper_fraction))
-        x = x * window
-
         # plot some of the electrograms for debugging
-        debug_plot = 1
+        debug_plot = 0
         if debug_plot == 1:
+            ids = voxel_id_of_electrode[np.random.choice(len(voxel_id_of_electrode), size=3, replace=False)]
             plt.figure(figsize=(10, 6))
-            for j in [0, 10, 100, 300, 600]:
+            for j in ids:
                 plt.plot(x[:, j], label=f'Node {j}')
             plt.title(f'Electrograms for Simulation {i}')
             plt.xlabel('Time (ms)')
             plt.ylabel('Normalized Amplitude')
             plt.legend()
-            plt.show()
-            plt.savefig(f'electrograms_simulation_{i}.png')
+            figure_path = parameters['result_folder'] / f'electrograms_simulation_{i}.png'
+            plt.savefig(figure_path)
+            plt.close()
 
         # add a binary row to indicate non-electrode nodes as a mask
         new_row = np.ones((1, x.shape[1]), dtype=np.float32)
