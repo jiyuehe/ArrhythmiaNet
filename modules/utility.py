@@ -161,7 +161,7 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
         elif data_type == 1: # clinical
             clinical_data_file_name = name_prefixes[i] + '_clinical_data.npz'
             clinical_data = load_npz_with_numpy2_pickle_compatibility(data_folder_processed_clinical / clinical_data_file_name, allow_pickle=True)
-            activation_times = clinical_data['activation_time_on_voxel_interpolated'] # shape (n_nodes,). nan values indicate missing activation times
+            activation_times = clinical_data['activation_time_interpolated'] # shape (n_nodes,). nan values indicate missing activation times
         
         activation_times_normalized = normalize_to_unit_interval(activation_times)
 
@@ -185,38 +185,37 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
         # load electrograms
         # ------------------------------
         if data_type == 0: # simulation
-            electrogram_results
+            file_names_electrogram_results = name_prefixes[i] + '_electrogram_results.npz'
+            electrogram_results = dict(np.load(data_folder_simulation / file_names_electrogram_results, allow_pickle=False))
 
             # load electrogram
             x_electrode = electrogram_results['electrogram_unipolar'][parameters['t_start']:parameters['t_end']:parameters['time_step'], :] # shape (t, n_electrode)
 
-            # electrograms on all nodes
-            electrode_id_on_voxel = electrogram_results['voxel_id_of_electrode']
-            x = np.zeros((x_electrode.shape[0], n_nodes))
-            x[:,electrode_id_on_voxel] = x_electrode
-
-            # none electrode voxel ids
-            all_voxel_ids = np.arange(0,n_nodes)
-            non_e_id = np.setdiff1d(all_voxel_ids, electrode_id_on_voxel)
+            voxel_id_of_electrode = electrogram_results['voxel_id_of_electrode']
         elif data_type == 1: # clinical
             # load electrogram
-            egm = clinical_data['electrogram_qrs_subtracted_cleaned_on_voxel'] # shape (n_electrode, t)
-            x = egm.T # shape (t, n_electrode)
+            egm = clinical_data['electrogram_qrs_subtracted'] # shape (n_electrode, t)
+            x_electrode = egm.T # shape (t, n_electrode)
 
-            # none electrode voxel ids
-            electrode_mask = np.isfinite(egm).all(axis=0)
-            non_e_id = np.flatnonzero(~electrode_mask)
+            voxel_id_of_electrode = clinical_data['voxel_id_of_electrode']
+
+        # electrograms on all nodes
+        x = np.zeros((x_electrode.shape[0], n_nodes))
+        x[:,voxel_id_of_electrode] = x_electrode
+
+        # none electrode voxel ids
+        all_voxel_ids = np.arange(0,n_nodes)
+        non_e_id = np.setdiff1d(all_voxel_ids, voxel_id_of_electrode)
 
         # normalize electrogram to unit interval
         x = normalize_to_unit_interval(x)
 
         # apply a window to preserve only a single activation: retain a 50 ms window centered on the activation, with a 25 ms cosine taper on each side
-        electrogram_qrs_subtracted_cleaned = electrogram_qrs_subtracted
-
+        n_time = x.shape[0]
         distance_from_activation = np.abs(np.arange(n_time)[None, :] - activation_times[:, None])
         taper_fraction = np.clip((distance_from_activation - 25) / 25, 0, 1)
         window = 0.5 * (1 + np.cos(np.pi * taper_fraction))
-        electrogram_qrs_subtracted_cleaned = electrogram_qrs_subtracted * window
+        x = x * window
 
         # add a binary row to indicate non-electrode nodes as a mask
         new_row = np.ones((1, x.shape[1]), dtype=np.float32)
