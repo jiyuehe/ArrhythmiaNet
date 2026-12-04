@@ -23,7 +23,7 @@ from scipy.spatial import QhullError
 
 #%%
 # interpolate activation times from mapped electrodes to all voxels
-def interpolate_voxel_field(activation_times, voxel, voxel_id_of_electrode):
+def interpolate_voxel_field(activation_times, voxel, voxel_id_of_electrode, map_type):
     valid_electrodes = np.isfinite(activation_times) & np.isfinite(voxel_id_of_electrode)
     if not np.any(valid_electrodes):
         return np.full(voxel.shape[0], np.nan)
@@ -31,23 +31,45 @@ def interpolate_voxel_field(activation_times, voxel, voxel_id_of_electrode):
     source_voxel_ids = voxel_id_of_electrode[valid_electrodes].astype(np.int64)
     source_points = voxel[source_voxel_ids]
     source_values = activation_times[valid_electrodes]
+    if map_type == 'flutter':
+        finite_activation_times = activation_times[np.isfinite(activation_times)]
+        activation_min = finite_activation_times.min()
+        cycle_length = np.ptp(finite_activation_times) # range of activation times: max(activation_times) - min(activation_times)
+        if cycle_length == 0:
+            return np.full(voxel.shape[0], activation_min)
+        phase = 2 * np.pi * (source_values - activation_min) / cycle_length
+        values_to_interpolate = np.column_stack((np.sin(phase), np.cos(phase)))
+    else:
+        values_to_interpolate = source_values
 
     linear_values = None
     if source_voxel_ids.size >= 4:
         try:
-            linear_values = griddata(source_points, source_values, voxel, method='linear')
+            linear_values = griddata(source_points, values_to_interpolate, voxel, method='linear')
         except (QhullError, ValueError):
             pass
 
     interpolated = (
-        np.full(voxel.shape[0], np.nan)
+        np.full((voxel.shape[0],) + values_to_interpolate.shape[1:], np.nan)
         if linear_values is None else np.asarray(linear_values)
     )
-    missing = ~np.isfinite(interpolated)
+    if map_type == 'flutter':
+        # A zero-length sine/cosine vector has no defined phase.
+        missing = ~np.isfinite(interpolated).all(axis=1) | (np.linalg.norm(interpolated, axis=1) < 1e-12)
+    else:
+        missing = ~np.isfinite(interpolated)
     if np.any(missing):
         interpolated[missing] = griddata(
-            source_points, source_values, voxel[missing], method='nearest'
+            source_points, values_to_interpolate, voxel[missing], method='nearest'
         )
+    if map_type == 'flutter':
+        interpolated[source_voxel_ids] = values_to_interpolate
+        phase = np.mod(np.arctan2(interpolated[:, 0], interpolated[:, 1]), 2 * np.pi)
+        phase[np.isclose(phase, 2 * np.pi, rtol=0, atol=1e-12)] = 0
+        interpolated_lat = activation_min + phase * cycle_length / (2 * np.pi)
+        interpolated_lat[source_voxel_ids] = source_values
+        return interpolated_lat
+
     interpolated[source_voxel_ids] = source_values
 
     return interpolated
@@ -66,9 +88,9 @@ clinical_file_paths = list(parameters['data_folder_patient'].glob('*_carto_cathe
 clinical_file_paths.sort(key=lambda file: int(file.name.split('_', 1)[0]))
 
 focal_patient_id = []#[10, 16, 40, 60, 89, 90, 91, 92, 94, 95, 99, 100, 101, 112]
-flutter_patient_id =  [19]#[19, 102, 107, 112, 114]
+flutter_patient_id =  [107]#[19, 102, 107, 112, 114]
 
-for data_id in [2]:#range(len(clinical_file_paths)):
+for data_id in range(len(clinical_file_paths)):
     file_path = clinical_file_paths[data_id]
     name_prefix = file_path.stem.replace('_carto_catheter_processed', '')
     patient_id = int(name_prefix.split('_', 1)[0])
@@ -256,7 +278,7 @@ for data_id in [2]:#range(len(clinical_file_paths)):
 
     # interpolate activation times to all voxels
     # ------------------------------
-    activation_time_interpolated = interpolate_voxel_field(activation_times, voxel, voxel_id_of_electrode)
+    activation_time_interpolated = interpolate_voxel_field(activation_times, voxel, voxel_id_of_electrode, map_type)
 
     debug_plot = 1
     if debug_plot == 1:
