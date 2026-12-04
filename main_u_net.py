@@ -25,7 +25,7 @@ torch.cuda.empty_cache() # release unused cached CUDA memory
 
 #%%
 # settings
-train_predict_flag = 0 # 1: train; 0: predict
+train_predict_flag = 1 # 1: train; 0: predict
 testing_data_flag = 0 # 0: simulation data; 1: clinical data
 arrhythmia_flag = 1 # 0: focal; 1: flutter
 continue_training_flag = 0 # 0: train from scratch; 1: load best_unet_model.pth and continue training
@@ -131,7 +131,7 @@ if train_predict_flag == 0:
       ]
 
       file_names_test_flutter = [
-         '19_1-x',
+         # '19_1-x',
          # '102_2-1-1-ReLA FAM AT',
          # '102_2-LA FAM AFL1edit',
          '107_3-LA CL 270',

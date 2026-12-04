@@ -23,20 +23,20 @@ from scipy.spatial import QhullError
 
 #%%
 # interpolate activation times from mapped electrodes to all voxels
-def interpolate_voxel_field(activation_times, voxel, voxel_id_of_electrode, map_type):
-    valid_electrodes = np.isfinite(activation_times) & np.isfinite(voxel_id_of_electrode)
+def interpolate_voxel_field(activation_times, voxel2mm, voxel2mm_id_of_electrode, map_type):
+    valid_electrodes = np.isfinite(activation_times) & np.isfinite(voxel2mm_id_of_electrode)
     if not np.any(valid_electrodes):
-        return np.full(voxel.shape[0], np.nan)
+        return np.full(voxel2mm.shape[0], np.nan)
 
-    source_voxel_ids = voxel_id_of_electrode[valid_electrodes].astype(np.int64)
-    source_points = voxel[source_voxel_ids]
+    source_voxel_ids = voxel2mm_id_of_electrode[valid_electrodes].astype(np.int64)
+    source_points = voxel2mm[source_voxel_ids]
     source_values = activation_times[valid_electrodes]
     if map_type == 'flutter':
         finite_activation_times = activation_times[np.isfinite(activation_times)]
         activation_min = finite_activation_times.min()
         cycle_length = np.ptp(finite_activation_times) # range of activation times: max(activation_times) - min(activation_times)
         if cycle_length == 0:
-            return np.full(voxel.shape[0], activation_min)
+            return np.full(voxel2mm.shape[0], activation_min)
         phase = 2 * np.pi * (source_values - activation_min) / cycle_length
         values_to_interpolate = np.column_stack((np.sin(phase), np.cos(phase)))
     else:
@@ -45,12 +45,12 @@ def interpolate_voxel_field(activation_times, voxel, voxel_id_of_electrode, map_
     linear_values = None
     if source_voxel_ids.size >= 4:
         try:
-            linear_values = griddata(source_points, values_to_interpolate, voxel, method='linear')
+            linear_values = griddata(source_points, values_to_interpolate, voxel2mm, method='linear')
         except (QhullError, ValueError):
             pass
 
     interpolated = (
-        np.full((voxel.shape[0],) + values_to_interpolate.shape[1:], np.nan)
+        np.full((voxel2mm.shape[0],) + values_to_interpolate.shape[1:], np.nan)
         if linear_values is None else np.asarray(linear_values)
     )
     if map_type == 'flutter':
@@ -60,7 +60,7 @@ def interpolate_voxel_field(activation_times, voxel, voxel_id_of_electrode, map_
         missing = ~np.isfinite(interpolated)
     if np.any(missing):
         interpolated[missing] = griddata(
-            source_points, values_to_interpolate, voxel[missing], method='nearest'
+            source_points, values_to_interpolate, voxel2mm[missing], method='nearest'
         )
     if map_type == 'flutter':
         interpolated[source_voxel_ids] = values_to_interpolate
@@ -170,16 +170,16 @@ for data_id in range(len(clinical_file_paths)):
         # plot electrodes colored by activation time
         modules.clinical_data_plots.electrode_positions_and_activation_color(electrode_positions, activation_times, file_path, parameters, 'electrode', map_type)
 
-    # project electrode to voxel 
+    # project electrode to voxel2mm 
     # NOTE: 
     # not all voxels will have an electrode assigned to them
-    # not all electrodes will be prjected to a voxel
+    # not all electrodes will be prjected to a voxel2mm
     # ------------------------------
     file_path_3 = parameters['mesh_npz'] / f'{name_prefix}_mesh.npz'
     geometry = modules.utility.load_npz_with_numpy2_pickle_compatibility(file_path_3, allow_pickle=True)
     voxel_id_of_voxel2mm = geometry['voxel_id_of_voxel2mm'] 
-    voxel = geometry['voxel'][voxel_id_of_voxel2mm,:]
-    n_voxel = voxel.shape[0]
+    voxel2mm = geometry['voxel'][voxel_id_of_voxel2mm,:]
+    n_voxel = voxel2mm.shape[0]
 
     # vertex normal of the trianguler mesh
     vertex = np.asarray(geometry['vertex'], dtype=np.float64)
@@ -200,20 +200,20 @@ for data_id in range(len(clinical_file_paths)):
     valid_normals = normal_lengths > 0 # avoid division by zero when normalizing vertex normals
     vertex_normals[valid_normals] /= normal_lengths[valid_normals, None]
 
-    # for each voxel, find its nearest vertex
+    # for each voxel2mm, find its nearest vertex
     from scipy.spatial import cKDTree
     tree = cKDTree(vertex)
-    _, vertex_id_of_voxel = tree.query(voxel, k=1)
+    _, vertex_id_of_voxel = tree.query(voxel2mm, k=1)
 
-    # voxel normals will be assigned based on the vertex normals of the corresponding vertices
+    # voxel2mm normals will be assigned based on the vertex normals of the corresponding vertices
     voxel_normals = vertex_normals[vertex_id_of_voxel]
 
-    # for each voxel, find an electrode only if there is electrode(s) along the "geometry's surface normal of that voxel", and find the closest such electrode if there are many.
+    # for each voxel2mm, find an electrode only if there is electrode(s) along the "geometry's surface normal of that voxel2mm", and find the closest such electrode if there are many.
     electrode_id_of_voxel = np.full(n_voxel, np.nan)
     pair_distance_squared_of_voxel = np.full(n_voxel, np.inf, dtype=np.float64)
     ray_tolerance = 1
     normal_distance_threshold = 10
-    for voxel_id, (point, normal) in enumerate(zip(voxel, voxel_normals)):
+    for voxel_id, (point, normal) in enumerate(zip(voxel2mm, voxel_normals)):
         if not np.isfinite(normal).all():
             continue
 
@@ -261,29 +261,29 @@ for data_id in range(len(clinical_file_paths)):
 
     debug_plot = 1
     if debug_plot == 1:
-        # show electrodes in gray, the associated voxels in black, and draw a line linking the electrode-voxel pairs
-        modules.clinical_data_plots.electrode_voxel_mapping(electrode_id_of_voxel, voxel, electrode_positions, parameters, file_path, geometry)
+        # show electrodes in gray, the associated voxels in black, and draw a line linking the electrode-voxel2mm pairs
+        modules.clinical_data_plots.electrode_voxel_mapping(electrode_id_of_voxel, voxel2mm, electrode_positions, parameters, file_path, geometry)
 
-    # voxel_id_of_electrode: shape (n_electrode,), for each electrode, store the voxel id that it is assigned to, or NaN if unassigned
-    voxel_id_of_electrode = np.full(electrode_positions.shape[0], np.nan)
+    # voxel2mm_id_of_electrode: shape (n_electrode,), for each electrode, store the voxel2mm id that it is assigned to, or NaN if unassigned
+    voxel2mm_id_of_electrode = np.full(electrode_positions.shape[0], np.nan)
     paired_voxel_ids = np.flatnonzero(np.isfinite(electrode_id_of_voxel))
-    voxel_id_of_electrode[electrode_id_of_voxel[paired_voxel_ids].astype(np.int64)] = paired_voxel_ids
+    voxel2mm_id_of_electrode[electrode_id_of_voxel[paired_voxel_ids].astype(np.int64)] = paired_voxel_ids
 
     debug_plot = 1
     if debug_plot == 1:
         # show all electrode voxels in colors according to activation times
-        mapped_electrodes = np.isfinite(voxel_id_of_electrode)
-        mapped_voxel_ids = voxel_id_of_electrode[mapped_electrodes].astype(np.int64)
-        modules.clinical_data_plots.electrode_positions_and_activation_color(voxel[mapped_voxel_ids, :], activation_times[mapped_electrodes], file_path, parameters, 'voxel', map_type)
+        mapped_electrodes = np.isfinite(voxel2mm_id_of_electrode)
+        mapped_voxel_ids = voxel2mm_id_of_electrode[mapped_electrodes].astype(np.int64)
+        modules.clinical_data_plots.electrode_positions_and_activation_color(voxel2mm[mapped_voxel_ids, :], activation_times[mapped_electrodes], file_path, parameters, 'voxel', map_type)
 
     # interpolate activation times to all voxels
     # ------------------------------
-    activation_time_interpolated = interpolate_voxel_field(activation_times, voxel, voxel_id_of_electrode, map_type)
+    activation_time_interpolated = interpolate_voxel_field(activation_times, voxel2mm, voxel2mm_id_of_electrode, map_type)
 
     debug_plot = 1
     if debug_plot == 1:
         # show interpolated map on all voxels
-        modules.clinical_data_plots.electrode_positions_and_activation_color(voxel, activation_time_interpolated, file_path, parameters, 'voxel_interpolated', map_type)
+        modules.clinical_data_plots.electrode_positions_and_activation_color(voxel2mm, activation_time_interpolated, file_path, parameters, 'voxel_interpolated', map_type)
 
     # save the variable
     # ------------------------------
@@ -292,7 +292,7 @@ for data_id in range(len(clinical_file_paths)):
     processed_clinical_data['activation_times'] = activation_times # of electrodes
     processed_clinical_data['electrogram'] = electrogram # of electrodes
     processed_clinical_data['electrogram_qrs_subtracted'] = electrogram_qrs_subtracted # of electrodes
-    processed_clinical_data['voxel_id_of_electrode'] = voxel_id_of_electrode
+    processed_clinical_data['voxel2mm_id_of_electrode'] = voxel2mm_id_of_electrode
     processed_clinical_data['activation_time_interpolated'] = activation_time_interpolated # of all voxels
     
     np.savez(output_path, **processed_clinical_data)
