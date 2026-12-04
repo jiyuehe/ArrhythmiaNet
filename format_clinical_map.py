@@ -155,7 +155,8 @@ for data_id in [2]:#range(len(clinical_file_paths)):
     # ------------------------------
     file_path_3 = parameters['mesh_npz'] / f'{name_prefix}_mesh.npz'
     geometry = modules.utility.load_npz_with_numpy2_pickle_compatibility(file_path_3, allow_pickle=True)
-    voxel = geometry['voxel']
+    voxel_id_of_voxel2mm = geometry['voxel_id_of_voxel2mm'] 
+    voxel = geometry['voxel'][voxel_id_of_voxel2mm,:]
     n_voxel = voxel.shape[0]
 
     # vertex normal of the trianguler mesh

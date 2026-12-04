@@ -174,16 +174,16 @@ def electrode_positions_and_activation_color(
             )
 
     if voxel_ids.size:
-        # Plotly marker sizes are in screen pixels, so construct 1 mm cubes in data space.
+        # Plotly marker sizes are in screen pixels, so construct 2 mm cubes in data space.
         cube_corners = np.array([
-            [-0.5, -0.5, -0.5],
-            [0.5, -0.5, -0.5],
-            [0.5, 0.5, -0.5],
-            [-0.5, 0.5, -0.5],
-            [-0.5, -0.5, 0.5],
-            [0.5, -0.5, 0.5],
-            [0.5, 0.5, 0.5],
-            [-0.5, 0.5, 0.5],
+            [-1, -1, -1],
+            [1, -1, -1],
+            [1, 1, -1],
+            [-1, 1, -1],
+            [-1, -1, 1],
+            [1, -1, 1],
+            [1, 1, 1],
+            [-1, 1, 1],
         ])
         cube_triangles = np.array([
             [0, 2, 1], [0, 3, 2],
