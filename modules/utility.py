@@ -222,7 +222,7 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
             plt.figure(figsize=(10, 6))
             for i in range(len(ids)):
                 plt.plot(x[:, ids[i]] + i*2, label=f'Node {ids[i]}')
-            plt.title(f'Electrograms for Simulation {i}')
+            plt.title(f'electrograms as training inputs')
             plt.xlabel('Time (ms)')
             plt.ylabel('Normalized Amplitude')
             plt.legend()

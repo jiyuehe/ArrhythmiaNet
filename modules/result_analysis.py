@@ -59,26 +59,8 @@ def plot_truth_and_predicted_map(truth_data, predicted_data, file_names_test, pa
             name_prefix = file_names_test[sample_id].split('_clinical_data')[0]
 
         mesh_data = np.load(parameters['data_folder_mesh'] / f'{name_prefix}_mesh.npz', allow_pickle=True)
-        node = mesh_data['voxel']
+        node = mesh_data['voxel2mm_1mm_spacing']
         node = node - np.round(node.mean(axis=0)).astype(int) # shape (n_nodes, 3)
-        n_nodes = node.shape[0]
-
-        # electrode voxel ids
-        if train_predict_flag == 0: # simulation
-            pass
-            # # randomly make some electrodes bad
-            # bad_electrode_ratio = 0
-            # n_bad_electrode = int(bad_electrode_ratio * n_nodes)
-            # non_e_id = np.random.choice(n_nodes, n_bad_electrode, replace=False)
-        elif train_predict_flag == 1: # clinical
-            pass
-            # data = np.load(parameters['data_folder_processed_clinical'] / f'{name_prefix}_clinical_data.npz', allow_pickle=True)
-            # clinical_data = {k: data[k] for k in data.files}
-
-            # # find the good electrode nodes that have good signals
-            # act = clinical_data['activation_time_on_voxel']
-            # good_e_id = [i for i, x in enumerate(act) if x != 0]
-            # non_e_id = np.setdiff1d(np.arange(n_nodes), good_e_id)
 
         if arrhythmia_flag == 0: # focal
             data_truth = truth_data[sample_id].flatten()
