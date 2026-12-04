@@ -94,9 +94,9 @@ def train_model(parameters, arrhythmia_flag):
         # for each batch in training data
         for batch_idx in range(n_train_batches):
             if batch_idx != n_train_batches-1:
-                print(f'\r\033[K  Training batch {batch_idx+1}/{n_train_batches}', end='', flush=True) 
+                print(f'\r\033[K  training batch {batch_idx+1}/{n_train_batches}', end='', flush=True) 
             elif batch_idx == n_train_batches-1:
-                print(f'\r\033[K  Training batch {batch_idx+1}/{n_train_batches}', end='\n', flush=True) 
+                print(f'\r\033[K  training batch {batch_idx+1}/{n_train_batches}', end='\n', flush=True) 
             # \r moves the cursor to the beginning of the line
             # \033[K clears from the cursor to the end of the line
             # end='' stay the same line
@@ -159,9 +159,9 @@ def train_model(parameters, arrhythmia_flag):
             # for each batch in validation data
             for batch_idx in range(n_validation_batches):
                 if batch_idx != n_validation_batches-1:
-                    print(f'\r\033[K  Validation batch {batch_idx+1}/{n_validation_batches}', end='', flush=True)
+                    print(f'\r\033[K  validation batch {batch_idx+1}/{n_validation_batches}', end='', flush=True)
                 elif batch_idx == n_validation_batches-1:
-                    print(f'\r\033[K  Validation batch {batch_idx+1}/{n_validation_batches}', end='\n', flush=True)
+                    print(f'\r\033[K  validation batch {batch_idx+1}/{n_validation_batches}', end='\n', flush=True)
                 # load batch data
                 start_idx = batch_idx * parameters['batch_size']
                 end_idx = min((batch_idx + 1) * parameters['batch_size'], n_validation_samples)
@@ -239,9 +239,9 @@ def predict(parameters, file_names_test, testing_data_flag, arrhythmia_flag):
     with torch.no_grad():
         for batch_idx in range(n_test_batches):
             if batch_idx != n_test_batches-1:
-                print(f'\r\033[K  Prediction batch {batch_idx+1}/{n_test_batches}', end='', flush=True)
+                print(f'\r\033[K  prediction batch {batch_idx+1}/{n_test_batches}', end='', flush=True)
             elif batch_idx == n_test_batches-1:
-                print(f'\r\033[K  Prediction batch {batch_idx+1}/{n_test_batches}', end='\n', flush=True)
+                print(f'\r\033[K  prediction batch {batch_idx+1}/{n_test_batches}', end='\n', flush=True)
 
             start_idx = batch_idx * parameters['batch_size']
             end_idx = min((batch_idx + 1) * parameters['batch_size'], n_test_samples)
