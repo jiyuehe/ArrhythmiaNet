@@ -31,7 +31,7 @@ arrhythmia_flag = 1 # 0: focal; 1: flutter
 continue_training_flag = 0 # 0: train from scratch; 1: load best_unet_model.pth and continue training
 
 parameters = {}
-parameters['batch_size'] = 10 # number of training samples. 1 sample is an electrograms-activation_maps pairs of 1 simulation on 1 geometry
+parameters['batch_size'] = 50 # number of training samples. 1 sample is an electrograms-activation_maps pairs of 1 simulation on 1 geometry
 parameters['learning_rate'] = 1e-4 # too small or too big are both bad
 parameters['epochs'] = 30 # maximum training epochs. may stop earlier with early stopping
 parameters['early_stopping_patience'] = 10 # stop training if no improvement for this many epochs
@@ -71,12 +71,12 @@ try:
    import MinkowskiEngine as ME # https://nvidia.github.io/MinkowskiEngine/overview.html
 
    if arrhythmia_flag == 0: # focal
-      parameters['model'] = modules.unet_minkowski.MinkowskiUNet(in_channels=parameters['n_timepoints']+1, out_channels=1, D=3).to(parameters['device']) 
+      parameters['model'] = modules.unet_minkowski.MinkowskiUNet(in_channels=parameters['n_timepoints'], out_channels=1, D=3).to(parameters['device']) 
       # D is the dimension of the input data
-      # in_channels is n_timepoints channels for the electrogram, plus 1 channel as an indicator for electrode nodes: 1 for electrode nodes, 0 for non-electrode nodes
+      # in_channels is n_timepoints channels for the electrogram
       # out_channels is 1 for activation time map
    if arrhythmia_flag == 1: # flutter
-      parameters['model'] = modules.unet_minkowski.MinkowskiUNet(in_channels=parameters['n_timepoints']+1, out_channels=3, D=3, out_activation='sin_cos_mask').to(parameters['device'])
+      parameters['model'] = modules.unet_minkowski.MinkowskiUNet(in_channels=parameters['n_timepoints'], out_channels=3, D=3, out_activation='sin_cos_mask').to(parameters['device'])
       # out_channels is 3 for of phase map: sin(phase), cos(phase), a mask for non-conductive region due to pulmonary vein isolation
 
    print(f'model created with {sum(p.numel() for p in parameters["model"].parameters())} parameters')

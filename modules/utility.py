@@ -143,9 +143,10 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
         # load electrode coordinates
         # ------------------------------
         mesh_file_name = name_prefixes[i] + '_mesh.npz'
-        mesh_data = load_npz_with_numpy2_pickle_compatibility(data_folder_mesh / mesh_file_name, allow_pickle=True)
+        with np.load(data_folder_mesh / mesh_file_name, allow_pickle=False) as mesh_data:
+            voxel = mesh_data['voxel2mm_1mm_spacing']
+            voxel_id_of_voxel2mm = mesh_data['voxel_id_of_voxel2mm']
 
-        voxel = mesh_data['voxel']
         node = voxel - np.round(voxel.mean(axis=0)).astype(int) # center the coordinates at the origin and convert to integers. shape (n_nodes, 3)
         n_nodes = node.shape[0]
 
@@ -157,8 +158,9 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
         # load target data
         # ------------------------------
         if data_type == 0: # simulation
-            simulation_results = dict(np.load(data_folder_simulation / file_names[i], allow_pickle=False))
-            activation_times = simulation_results['lat_voxel'].astype(np.float32) # shape (n_nodes,). nan values indicate missing activation times
+            with np.load(data_folder_simulation / file_names[i], allow_pickle=False) as simulation_results:
+                lat_voxel = simulation_results['lat_voxel'].astype(np.float32) # shape (n_nodes,). nan values indicate missing activation times
+            activation_times = lat_voxel[voxel_id_of_voxel2mm]
         elif data_type == 1: # clinical
             clinical_data_file_name = name_prefixes[i] + '_clinical_data.npz'
             clinical_data = load_npz_with_numpy2_pickle_compatibility(data_folder_processed_clinical / clinical_data_file_name, allow_pickle=True)
@@ -187,12 +189,10 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
         # ------------------------------
         if data_type == 0: # simulation
             file_names_electrogram_results = data_folder_simulation / file_names[i].replace('_simulation_results_', '_electrogram_results_')
-            electrogram_results = dict(np.load(file_names_electrogram_results, allow_pickle=False))
-
-            # load electrogram
-            x_electrode = electrogram_results['electrogram_unipolar'][parameters['t_start']:parameters['t_end']:parameters['time_step'], :] # shape (t, n_electrode)
-
-            voxel_id_of_electrode = electrogram_results['voxel_id_of_electrode']
+            with np.load(file_names_electrogram_results, allow_pickle=False) as electrogram_results:
+                # load electrogram
+                x_electrode = electrogram_results['electrogram_unipolar'][parameters['t_start']:parameters['t_end']:parameters['time_step'], :] # shape (t, n_electrode)
+            x = x_electrode
         elif data_type == 1: # clinical
             # load electrogram
             egm = clinical_data['electrogram_qrs_subtracted'] # shape (n_electrode, t)
@@ -200,13 +200,9 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
 
             voxel_id_of_electrode = clinical_data['voxel_id_of_electrode']
 
-        # electrograms on all nodes
-        x = np.zeros((x_electrode.shape[0], n_nodes))
-        x[:,voxel_id_of_electrode] = x_electrode
-
-        # none electrode voxel ids
-        all_voxel_ids = np.arange(0,n_nodes)
-        non_e_id = np.setdiff1d(all_voxel_ids, voxel_id_of_electrode)
+            # electrograms on all nodes
+            x = np.zeros((x_electrode.shape[0], n_nodes))
+            x[:,voxel_id_of_electrode] = x_electrode
 
         # apply a window to preserve only a single activation: retain a 50 ms window centered on the activation, with a 25 ms cosine taper on each side
         n_time = x.shape[0]
@@ -218,26 +214,21 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
 
         # normalize electrogram to unit interval
         x = normalize_to_unit_interval(x)
-
+        
         # plot some of the electrograms for debugging
-        debug_plot = 0 
+        debug_plot = 0
         if debug_plot == 1:
-            ids = voxel_id_of_electrode[np.random.choice(len(voxel_id_of_electrode), size=3, replace=False)]
+            ids = np.random.choice(x_electrode.shape[1], size=5, replace=False)
             plt.figure(figsize=(10, 6))
-            for j in ids:
-                plt.plot(x[:, j], label=f'Node {j}')
+            for i in range(len(ids)):
+                plt.plot(x[:, ids[i]] + i*2, label=f'Node {ids[i]}')
             plt.title(f'Electrograms for Simulation {i}')
             plt.xlabel('Time (ms)')
             plt.ylabel('Normalized Amplitude')
             plt.legend()
-            figure_path = parameters['result_folder'] / f'electrograms_simulation_{i}.png'
+            figure_path = parameters['result_folder'] / f'electrograms.png'
             plt.savefig(figure_path)
             plt.close()
-
-        # add a binary row to indicate non-electrode nodes as a mask
-        new_row = np.ones((1, x.shape[1]), dtype=np.float32)
-        new_row[0, non_e_id] = 0
-        x = np.concatenate((x, new_row), axis=0)
         
         x_temp.append(x)
 
