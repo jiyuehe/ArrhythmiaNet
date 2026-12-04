@@ -33,7 +33,7 @@ continue_training_flag = 1 # 0: train from scratch; 1: load best_unet_model.pth 
 parameters = {}
 parameters['batch_size'] = 50 # number of training samples. 1 sample is an electrograms-activation_maps pairs of 1 simulation on 1 geometry
 parameters['learning_rate'] = 1e-4 # too small or too big are both bad
-parameters['epochs'] = 30 # maximum training epochs. may stop earlier with early stopping
+parameters['epochs'] = 50 # maximum training epochs. may stop earlier with early stopping
 parameters['early_stopping_patience'] = 10 # stop training if no improvement for this many epochs
 if arrhythmia_flag == 0:
    parameters['data_folder_simulation'] = Path('/home/j/Desktop/hdd/share_folder/simulation_results/one_focal')
