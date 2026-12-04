@@ -48,7 +48,7 @@ def mse_loss(predictions, targets):
 
     return loss
 
-def train_model(parameters, arrhythmia_flag):
+def train_model(parameters, arrhythmia_flag, train_predict_flag):
     # assign the loss function
     criterion = mse_loss
 
@@ -110,7 +110,7 @@ def train_model(parameters, arrhythmia_flag):
             if not memory_reported and device.type == 'cuda':
                 torch.cuda.reset_peak_memory_stats(device)
 
-            neural_network_input, neural_network_target = utility.load_input_and_target(start_idx, end_idx, file_names_train, name_prefixes, parameters, 0, arrhythmia_flag)
+            neural_network_input, neural_network_target = utility.load_input_and_target(start_idx, end_idx, file_names_train, name_prefixes, parameters, 0, arrhythmia_flag, train_predict_flag)
 
             if not memory_reported:
                 print_cuda_memory('after first batch is loaded', device)
@@ -223,7 +223,7 @@ def train_model(parameters, arrhythmia_flag):
         print(f"  training/validation Loss: {train_loss*1000:.3f}e-3 / {val_loss*1000:.3f}e-3")
         print(f"  computation time: {epoch_duration:.2f} minutes")
 
-def predict(parameters, file_names_test, testing_data_flag, arrhythmia_flag):
+def predict(parameters, file_names_test, testing_data_flag, arrhythmia_flag, train_predict_flag):
     if arrhythmia_flag == 0:
         n_out_channel = 1
     elif arrhythmia_flag == 1:
@@ -252,7 +252,7 @@ def predict(parameters, file_names_test, testing_data_flag, arrhythmia_flag):
             elif testing_data_flag == 1: # clinical data
                 name_prefixes = [file_name[:-len('_clinical_data.npz')] for file_name in file_names_test] # extract name prefixes
 
-            neural_network_input, neural_network_target = utility.load_input_and_target(start_idx, end_idx, file_names_test, name_prefixes, parameters, testing_data_flag, arrhythmia_flag)
+            neural_network_input, neural_network_target = utility.load_input_and_target(start_idx, end_idx, file_names_test, name_prefixes, parameters, testing_data_flag, arrhythmia_flag, train_predict_flag)
 
             # forward pass
             outputs = parameters['model'](neural_network_input)

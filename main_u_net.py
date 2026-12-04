@@ -25,10 +25,10 @@ torch.cuda.empty_cache() # release unused cached CUDA memory
 
 #%%
 # settings
-train_predict_flag = 1 # 1: train; 0: predict
+train_predict_flag = 0 # 1: train; 0: predict
 testing_data_flag = 0 # 0: simulation data; 1: clinical data
 arrhythmia_flag = 1 # 0: focal; 1: flutter
-continue_training_flag = 1 # 0: train from scratch; 1: load best_unet_model.pth and continue training
+continue_training_flag = 0 # 0: train from scratch; 1: load best_unet_model.pth and continue training
 
 parameters = {}
 parameters['batch_size'] = 50 # number of training samples. 1 sample is an electrograms-activation_maps pairs of 1 simulation on 1 geometry
@@ -94,7 +94,7 @@ if train_predict_flag == 1:
       parameters['model'].load_state_dict(torch.load(model_path, map_location=parameters['device']))
 
    # train the model
-   modules.train_predict.train_model(parameters, arrhythmia_flag)
+   modules.train_predict.train_model(parameters, arrhythmia_flag, train_predict_flag)
 
    # plot loss history
    modules.result_analysis.plot_loss_history(parameters['result_folder'])
@@ -148,7 +148,7 @@ if train_predict_flag == 0:
       elif arrhythmia_flag == 1:
          file_names_test = file_names_test_flutter
 
-   predicted_data, truth_data = modules.train_predict.predict(parameters, file_names_test, testing_data_flag, arrhythmia_flag)
+   predicted_data, truth_data = modules.train_predict.predict(parameters, file_names_test, testing_data_flag, arrhythmia_flag, train_predict_flag)
 
    # convert all elements to numpy arrays if they are tensors
    predicted_data = [x.numpy() if hasattr(x, 'numpy') else x for x in predicted_data]

@@ -88,9 +88,6 @@ def plot_truth_and_predicted_map(truth_data, predicted_data, file_names_test, pa
             
             color_tpye = 'red-magenta'
 
-        print(data_truth)
-        print(data_predicted)
-
         # plot truth map
         fig_name = parameters['result_folder'] / f'{file_names_test[sample_id][:-4]}_map_truth.png'
         common.electroanatomical_map_on_voxel_cube(node, data_truth, color_tpye, fig_name)
