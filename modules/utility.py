@@ -193,13 +193,6 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
                 # load electrogram
                 x_electrode = electrogram_results['electrogram_unipolar'][parameters['t_start']:parameters['t_end']:parameters['time_step'], :] # shape (t, n_electrode)
             x = x_electrode
-
-            ##########
-            # make some of the electrodes have no electrogram data by setting them to zero
-            factor = np.random.uniform(0.3, 1.0)
-            ids = np.random.choice(x_electrode.shape[1], size=int(factor * x_electrode.shape[1]), replace=False)
-            x[:, ids] = 0
-            ##########
         elif data_type == 1: # clinical
             # load electrogram
             egm = clinical_data['electrogram_qrs_subtracted'] # shape (n_electrode, t)
@@ -212,6 +205,13 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
             mapped_electrodes = np.isfinite(voxel2mm_id_of_electrode)
             mapped_voxel_ids = voxel2mm_id_of_electrode[mapped_electrodes].astype(np.int64)
             x[:, mapped_voxel_ids] = x_electrode[:, mapped_electrodes]
+
+        ##########
+        # make some of the electrodes have no electrogram data by setting them to zero
+        factor = np.random.uniform(0.3, 1.0)
+        ids = np.random.choice(x_electrode.shape[1], size=int(factor * x_electrode.shape[1]), replace=False)
+        x[:, ids] = 0
+        ##########
 
         # apply a window to preserve only a single activation: retain a 50 ms window centered on the activation, with a 25 ms cosine taper on each side
         n_time = x.shape[0]
