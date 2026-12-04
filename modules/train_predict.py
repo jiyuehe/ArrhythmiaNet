@@ -137,6 +137,7 @@ def train_model(parameters, arrhythmia_flag):
             
             # accumulate training loss
             train_loss += loss.item()
+            del loss, outputs, neural_network_input, neural_network_target
 
         print('\n')
               
@@ -177,8 +178,12 @@ def train_model(parameters, arrhythmia_flag):
                     
                 # accumulate loss
                 val_loss += loss.item()
+                del loss, outputs, neural_network_input, neural_network_target
 
             print('\n')
+
+        if parameters['device'].type == 'cuda':
+            torch.cuda.empty_cache()
 
         # explanation: 
         # with torch.no_grad():
