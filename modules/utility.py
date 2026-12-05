@@ -262,20 +262,22 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
                         y=2 * np.cos(elev_rad) * np.sin(azim_rad),
                         z=2 * np.sin(elev_rad),
                     )
-                    fig = go.Figure(go.Scatter3d(
-                        x=node[:, 0],
-                        y=node[:, 1],
-                        z=node[:, 2],
-                        mode='markers',
-                        marker=dict(size=1, color='gray'),
-                    ),
-                    go.Scatter3d(
-                        x=electrodes[:, 0],
-                        y=electrodes[:, 1],
-                        z=electrodes[:, 2],
-                        mode='markers',
-                        marker=dict(size=3, color='blue'),
-                    ))
+                    fig = go.Figure(data=[
+                        go.Scatter3d(
+                            x=node[:, 0],
+                            y=node[:, 1],
+                            z=node[:, 2],
+                            mode='markers',
+                            marker=dict(size=1, color='gray'),
+                        ),
+                        go.Scatter3d(
+                            x=electrodes[:, 0],
+                            y=electrodes[:, 1],
+                            z=electrodes[:, 2],
+                            mode='markers',
+                            marker=dict(size=3, color='blue'),
+                        ),
+                    ])
                     fig.update_layout(
                         scene=dict(
                             xaxis=dict(visible=False),
