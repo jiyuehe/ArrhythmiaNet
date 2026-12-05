@@ -18,6 +18,11 @@ import torch
 import sys
 import matplotlib.pyplot as plt
 
+from pathlib import Path
+COMMON_DIR = Path('/home/j/Documents/box/codes/common')
+sys.path.insert(0, str(COMMON_DIR))
+import common
+
 try:
     import MinkowskiEngine as ME
 except ImportError:
@@ -281,6 +286,7 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
                     figure_path = parameters['result_folder'] / f'{figure_name}'
                     fig.write_html(str(figure_path.with_suffix('.html')))
                     fig.write_image(str(figure_path.with_suffix('.png')))
+                    common.crop_image(str(figure_path.with_suffix('.png')))
 
         elif data_type == 1: # clinical
             # load electrogram
