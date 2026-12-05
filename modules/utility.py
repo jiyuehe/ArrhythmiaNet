@@ -211,12 +211,12 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
 
                 # remove the clusters
                 electrode_id_to_remove = []
-                for i in range(n_clusters):
+                for n in range(n_clusters):
                     # size of the cluster
                     cluster_size = np.random.randint(1, 5) # since we are using voxel2mm_1mm_spacing, a cluster_size of 5 would correspond to a 5x2=10 mm size in the atrium
 
                     # find all the electrodes that are within the cluster_size of the cluster center
-                    cluster_center = cluster_centers[i]
+                    cluster_center = cluster_centers[n]
                     cluster_electrodes = np.where(np.abs(electrode_id_remaining - cluster_center) <= cluster_size)[0]
                     electrode_id_to_remove.extend(electrode_id_remaining[cluster_electrodes].tolist())
 
@@ -229,12 +229,12 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
                 cluster_centers_to_add = np.random.choice(all_electrode_id, size=n_clusters_to_add, replace=False)
 
                 # add the clusters
-                for i in range(n_clusters_to_add):
+                for n in range(n_clusters_to_add):
                     # size of the cluster
                     cluster_size = np.random.randint(1, 5) # since we are using voxel2mm_1mm_spacing, a cluster_size of 5 would correspond to a 5x2=10 mm size in the atrium
 
                     # find all the electrodes that are within the cluster_size of the cluster center
-                    cluster_center = cluster_centers_to_add[i]
+                    cluster_center = cluster_centers_to_add[n]
                     cluster_electrodes = np.where(np.abs(all_electrode_id - cluster_center) <= cluster_size)[0]
                     electrode_id_remaining.extend(all_electrode_id[cluster_electrodes].tolist())
 
@@ -272,7 +272,9 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
                         ),
                         showlegend=False,
                     )
-                    figure_path = parameters['result_folder'] / f'{file_names[i].replace('_simulation_results_', '')}'
+
+                    figure_name = {file_names[i].replace('_simulation_results_', '')} + '_electrodes'
+                    figure_path = parameters['result_folder'] / f'{figure_name}'
                     fig.write_html(str(figure_path.with_suffix('.html')))
                     fig.write_image(str(figure_path.with_suffix('.png')))
 
