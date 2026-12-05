@@ -199,7 +199,6 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
                 x_electrode = electrogram_results['electrogram_unipolar'][parameters['t_start']:parameters['t_end']:parameters['time_step'], :] # shape (t, n_electrode)
             x = x_electrode
 
-            ##########
             # make some of the electrodes have no electrogram data by setting them to zero
             all_electrode_id = np.arange(x_electrode.shape[1])
             electrode_id_remaining = all_electrode_id.copy()
@@ -251,7 +250,7 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
                 electrode_id_to_remove = np.setdiff1d(all_electrode_id, electrode_id_remaining)
                 x[:, electrode_id_to_remove] = 0
 
-                debug_plot = 0
+                debug_plot = 1
                 if debug_plot == 1:
                     electrodes = node[electrode_id_remaining,:]
                     import plotly.graph_objects as go
@@ -264,11 +263,18 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
                         z=2 * np.sin(elev_rad),
                     )
                     fig = go.Figure(go.Scatter3d(
+                        x=node[:, 0],
+                        y=node[:, 1],
+                        z=node[:, 2],
+                        mode='markers',
+                        marker=dict(size=1, color='gray'),
+                    ),
+                    go.Scatter3d(
                         x=electrodes[:, 0],
                         y=electrodes[:, 1],
                         z=electrodes[:, 2],
                         mode='markers',
-                        marker=dict(size=3),
+                        marker=dict(size=3, color='blue'),
                     ))
                     fig.update_layout(
                         scene=dict(
