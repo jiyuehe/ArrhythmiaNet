@@ -196,11 +196,57 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
 
             ##########
             # make some of the electrodes have no electrogram data by setting them to zero
+            all_electrode_id = np.arange(x_electrode.shape[1])
+            electrode_id_remaining = all_electrode_id.copy()
             if train_predict_flag == 1: # 1: train; 0: predict
-                factor = np.random.uniform(0.3, 1.0)
-                ids = np.random.choice(x_electrode.shape[1], size=int(factor * x_electrode.shape[1]), replace=False)
-                x[:, ids] = 0
-            ##########
+                # randomly remove 50% fo the electrodes
+                electrode_id_to_remove = np.random.choice(x_electrode.shape[1], size=int(0.5 * x_electrode.shape[1]), replace=False)
+                electrode_id_remaining = np.setdiff1d(electrode_id_remaining, electrode_id_to_remove)
+
+                # number of clusters to remove
+                n_clusters = np.random.randint(1, 5) 
+
+                # select some elements in electrode_id_remaining as the cluster centers to remove
+                cluster_centers = np.random.choice(electrode_id_remaining, size=n_clusters, replace=False) 
+
+                # remove the clusters
+                electrode_id_to_remove = []
+                for i in range(n_clusters):
+                    # size of the cluster
+                    cluster_size = np.random.randint(1, 5) # since we are using voxel2mm_1mm_spacing, a cluster_size of 5 would correspond to a 5x2=10 mm size in the atrium
+
+                    # find all the electrodes that are within the cluster_size of the cluster center
+                    cluster_center = cluster_centers[i]
+                    cluster_electrodes = np.where(np.abs(electrode_id_remaining - cluster_center) <= cluster_size)[0]
+                    electrode_id_to_remove.extend(electrode_id_remaining[cluster_electrodes].tolist())
+
+                electrode_id_remaining = np.setdiff1d(electrode_id_remaining, electrode_id_to_remove)
+
+                # number of clusters to add
+                n_clusters_to_add = np.random.randint(1, 5)
+
+                # select some elements in all_electrode_id as the cluster centers to add
+                cluster_centers_to_add = np.random.choice(all_electrode_id, size=n_clusters_to_add, replace=False)
+
+                # add the clusters
+                for i in range(n_clusters_to_add):
+                    # size of the cluster
+                    cluster_size = np.random.randint(1, 5) # since we are using voxel2mm_1mm_spacing, a cluster_size of 5 would correspond to a 5x2=10 mm size in the atrium
+
+                    # find all the electrodes that are within the cluster_size of the cluster center
+                    cluster_center = cluster_centers_to_add[i]
+                    cluster_electrodes = np.where(np.abs(all_electrode_id - cluster_center) <= cluster_size)[0]
+                    electrode_id_remaining.extend(all_electrode_id[cluster_electrodes].tolist())
+
+                # remove electrodes
+                electrode_id_to_remove = np.setdiff1d(all_electrode_id, electrode_id_remaining)
+                x[:, electrode_id_to_remove] = 0
+
+                debug_plot = 0
+                if debug_plot == 1:
+                    electrodes = node[electrode_id_remaining,:]
+                    
+
         elif data_type == 1: # clinical
             # load electrogram
             egm = clinical_data['electrogram_qrs_subtracted'] # shape (n_electrode, t)
