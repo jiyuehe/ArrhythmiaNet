@@ -190,6 +190,9 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
 
         y_temp.append(y)
 
+        N_different_electrode_distributions = 3
+        
+
         # load electrograms
         # ------------------------------
         if data_type == 0: # simulation
@@ -199,10 +202,12 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
                 x_electrode = electrogram_results['electrogram_unipolar'][parameters['t_start']:parameters['t_end']:parameters['time_step'], :] # shape (t, n_electrode)
             x = x_electrode
 
-            # make some of the electrodes have no electrogram data by setting them to zero
-            all_electrode_id = np.arange(x_electrode.shape[1])
-            electrode_id_remaining = all_electrode_id.copy()
-            if train_predict_flag == 1: # 1: train; 0: predict
+
+            if train_predict_flag == 1: # 1: train
+                # make some of the electrodes have no electrogram data by setting them to zero
+                all_electrode_id = np.arange(x_electrode.shape[1])
+                electrode_id_remaining = all_electrode_id.copy()
+
                 # randomly remove 70% fo the electrodes
                 electrode_id_to_remove = np.random.choice(x_electrode.shape[1], size=int(0.7 * x_electrode.shape[1]), replace=False)
                 electrode_id_remaining = np.setdiff1d(electrode_id_remaining, electrode_id_to_remove)
@@ -250,7 +255,7 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
                 electrode_id_to_remove = np.setdiff1d(all_electrode_id, electrode_id_remaining)
                 x[:, electrode_id_to_remove] = 0
 
-                debug_plot = 1
+                debug_plot = 0
                 if debug_plot == 1:
                     electrodes = node[electrode_id_remaining,:]
                     import plotly.graph_objects as go
