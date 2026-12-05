@@ -199,12 +199,12 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
             all_electrode_id = np.arange(x_electrode.shape[1])
             electrode_id_remaining = all_electrode_id.copy()
             if train_predict_flag == 1: # 1: train; 0: predict
-                # randomly remove 50% fo the electrodes
-                electrode_id_to_remove = np.random.choice(x_electrode.shape[1], size=int(0.5 * x_electrode.shape[1]), replace=False)
+                # randomly remove 70% fo the electrodes
+                electrode_id_to_remove = np.random.choice(x_electrode.shape[1], size=int(0.7 * x_electrode.shape[1]), replace=False)
                 electrode_id_remaining = np.setdiff1d(electrode_id_remaining, electrode_id_to_remove)
 
                 # number of clusters to remove
-                n_clusters = np.random.randint(1, 5) 
+                n_clusters = np.random.randint(5, 20) 
 
                 # select some elements in electrode_id_remaining as the cluster centers to remove
                 cluster_centers = np.random.choice(electrode_id_remaining, size=n_clusters, replace=False) 
@@ -217,13 +217,15 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
 
                     # find all the electrodes that are within the cluster_size of the cluster center
                     cluster_center = cluster_centers[n]
-                    cluster_electrodes = np.where(np.abs(electrode_id_remaining - cluster_center) <= cluster_size)[0]
+                    cluster_electrodes = np.where(
+                        np.linalg.norm(node[electrode_id_remaining] - node[cluster_center], axis=1) <= cluster_size
+                    )[0]
                     electrode_id_to_remove.extend(electrode_id_remaining[cluster_electrodes].tolist())
 
                 electrode_id_remaining = np.setdiff1d(electrode_id_remaining, electrode_id_to_remove)
 
                 # number of clusters to add
-                n_clusters_to_add = np.random.randint(1, 5)
+                n_clusters_to_add = np.random.randint(0, 10)
 
                 # select some elements in all_electrode_id as the cluster centers to add
                 cluster_centers_to_add = np.random.choice(all_electrode_id, size=n_clusters_to_add, replace=False)
@@ -235,8 +237,10 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
 
                     # find all the electrodes that are within the cluster_size of the cluster center
                     cluster_center = cluster_centers_to_add[n]
-                    cluster_electrodes = np.where(np.abs(all_electrode_id - cluster_center) <= cluster_size)[0]
-                    electrode_id_remaining.extend(all_electrode_id[cluster_electrodes].tolist())
+                    cluster_electrodes = np.where(
+                        np.linalg.norm(node[all_electrode_id] - node[cluster_center], axis=1) <= cluster_size
+                    )[0]
+                    electrode_id_remaining = np.union1d(electrode_id_remaining, all_electrode_id[cluster_electrodes])
 
                 # remove electrodes
                 electrode_id_to_remove = np.setdiff1d(all_electrode_id, electrode_id_remaining)
@@ -273,7 +277,7 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
                         showlegend=False,
                     )
 
-                    figure_name = {file_names[i].replace('_simulation_results_', '')} + '_electrodes'
+                    figure_name = file_names[i].replace('_simulation_results_', '_electrodes_')
                     figure_path = parameters['result_folder'] / f'{figure_name}'
                     fig.write_html(str(figure_path.with_suffix('.html')))
                     fig.write_image(str(figure_path.with_suffix('.png')))
