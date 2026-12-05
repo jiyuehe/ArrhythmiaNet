@@ -242,10 +242,39 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
                 electrode_id_to_remove = np.setdiff1d(all_electrode_id, electrode_id_remaining)
                 x[:, electrode_id_to_remove] = 0
 
-                debug_plot = 0
+                debug_plot = 1
                 if debug_plot == 1:
                     electrodes = node[electrode_id_remaining,:]
-                    
+                    import plotly.graph_objects as go
+
+                    elev, azim = 70, -70
+                    elev_rad, azim_rad = np.deg2rad([elev, azim])
+                    camera_eye = dict(
+                        x=2 * np.cos(elev_rad) * np.cos(azim_rad),
+                        y=2 * np.cos(elev_rad) * np.sin(azim_rad),
+                        z=2 * np.sin(elev_rad),
+                    )
+                    fig = go.Figure(go.Scatter3d(
+                        x=electrodes[:, 0],
+                        y=electrodes[:, 1],
+                        z=electrodes[:, 2],
+                        mode='markers',
+                        marker=dict(size=3),
+                    ))
+                    fig.update_layout(
+                        scene=dict(
+                            xaxis=dict(visible=False),
+                            yaxis=dict(visible=False),
+                            zaxis=dict(visible=False),
+                            aspectmode='data',
+                            dragmode='orbit',
+                            camera=dict(eye=camera_eye),
+                        ),
+                        showlegend=False,
+                    )
+                    figure_path = parameters['result_folder'] / f'{file_names[i].replace('_simulation_results_', '')}'
+                    fig.write_html(str(figure_path.with_suffix('.html')))
+                    fig.write_image(str(figure_path.with_suffix('.png')))
 
         elif data_type == 1: # clinical
             # load electrogram
