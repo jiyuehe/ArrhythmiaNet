@@ -15,7 +15,7 @@
 
 #%%
 import os
-os.environ.setdefault('OMP_NUM_THREADS', '12') # set before importing MinkowskiEngine (including through modules)
+os.environ.setdefault('OMP_NUM_THREADS', '12') # a setting for MinkowskiEngine
 from pathlib import Path
 script_dir = os.path.dirname(os.path.abspath(__file__)) # get the path of the current script
 import modules
