@@ -141,6 +141,8 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
     data_folder_processed_clinical = parameters['data_folder_processed_clinical']
     data_folder_mesh = parameters['data_folder_mesh']
 
+    N_different_electrode_distributions = 3 # number of different electrode distributions to generate for each simulation during training
+
     x_temp = [] # input. electrograms of all voxels
     nodes_temp = [] # input. xyz coordinates of the x_temp
     y_temp = [] # target
@@ -154,11 +156,6 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
 
         node = voxel2mm - np.round(voxel2mm.mean(axis=0)).astype(int) # center the coordinates at the origin and convert to integers. shape (n_nodes, 3)
         n_nodes = node.shape[0]
-
-        b = i - start_idx # batch index, 1 batch corresponds to 1 simulation on 1 geometry
-        batch_indices = torch.full((n_nodes, 1), b, dtype=torch.int32)
-        temp = torch.cat([batch_indices, torch.from_numpy(node).int()], dim=1) # shape (n_nodes, 4) = [batch_indices | x | y | z]
-        nodes_temp.append(temp)
 
         # load target data
         # ------------------------------
@@ -188,11 +185,6 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
 
             y = np.stack((y1, y2, y3), axis=1)
 
-        if train_predict_flag == 1: # 1: train
-            N_different_electrode_distributions = 3
-            y_temp.extend([y] * N_different_electrode_distributions)
-            y = y_temp
-
         # load electrograms
         # ------------------------------
         if data_type == 0: # simulation
@@ -200,108 +192,112 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
             with np.load(file_names_electrogram_results, allow_pickle=False) as electrogram_results:
                 # load electrogram
                 x_electrode = electrogram_results['electrogram_unipolar'][parameters['t_start']:parameters['t_end']:parameters['time_step'], :] # shape (t, n_electrode)
-            x = x_electrode
 
+            x_variants = []
             if train_predict_flag == 1: # 1: train
-                x_temp = x_electrode.copy()
+                for _ in range(N_different_electrode_distributions):
+                    x = x_electrode.copy()
 
-                # make some of the electrodes have no electrogram data by setting them to zero
-                all_electrode_id = np.arange(x_electrode.shape[1])
-                electrode_id_remaining = all_electrode_id.copy()
+                    # make some of the electrodes have no electrogram data by setting them to zero
+                    all_electrode_id = np.arange(x_electrode.shape[1])
+                    electrode_id_remaining = all_electrode_id.copy()
 
-                # randomly remove 70% fo the electrodes
-                electrode_id_to_remove = np.random.choice(x_electrode.shape[1], size=int(0.7 * x_electrode.shape[1]), replace=False)
-                electrode_id_remaining = np.setdiff1d(electrode_id_remaining, electrode_id_to_remove)
+                    # randomly remove 70% fo the electrodes
+                    electrode_id_to_remove = np.random.choice(x_electrode.shape[1], size=int(0.7 * x_electrode.shape[1]), replace=False)
+                    electrode_id_remaining = np.setdiff1d(electrode_id_remaining, electrode_id_to_remove)
 
-                # number of clusters to remove
-                n_clusters = np.random.randint(5, 15)
+                    # number of clusters to remove
+                    n_clusters = np.random.randint(5, 15)
 
-                # select some elements in electrode_id_remaining as the cluster centers to remove
-                cluster_centers = np.random.choice(electrode_id_remaining, size=n_clusters, replace=False) 
+                    # select some elements in electrode_id_remaining as the cluster centers to remove
+                    cluster_centers = np.random.choice(electrode_id_remaining, size=n_clusters, replace=False)
 
-                # remove the clusters
-                electrode_id_to_remove = []
-                for n in range(n_clusters):
-                    # size of the cluster
-                    cluster_size = np.random.randint(4, 8) # since we are using voxel2mm_1mm_spacing, a cluster_size of 5 would correspond to a 5x2=10 mm size in the atrium
+                    # remove the clusters
+                    electrode_id_to_remove = []
+                    for n in range(n_clusters):
+                        # size of the cluster
+                        cluster_size = np.random.randint(4, 8) # since we are using voxel2mm_1mm_spacing, a cluster_size of 5 would correspond to a 5x2=10 mm size in the atrium
 
-                    # find all the electrodes that are within the cluster_size of the cluster center
-                    cluster_center = cluster_centers[n]
-                    cluster_electrodes = np.where(
-                        np.linalg.norm(node[electrode_id_remaining] - node[cluster_center], axis=1) <= cluster_size
-                    )[0]
-                    electrode_id_to_remove.extend(electrode_id_remaining[cluster_electrodes].tolist())
+                        # find all the electrodes that are within the cluster_size of the cluster center
+                        cluster_center = cluster_centers[n]
+                        cluster_electrodes = np.where(
+                            np.linalg.norm(node[electrode_id_remaining] - node[cluster_center], axis=1) <= cluster_size
+                        )[0]
+                        electrode_id_to_remove.extend(electrode_id_remaining[cluster_electrodes].tolist())
 
-                electrode_id_remaining = np.setdiff1d(electrode_id_remaining, electrode_id_to_remove)
+                    electrode_id_remaining = np.setdiff1d(electrode_id_remaining, electrode_id_to_remove)
 
-                # number of clusters to add
-                n_clusters_to_add = np.random.randint(3, 10)
+                    # number of clusters to add
+                    n_clusters_to_add = np.random.randint(3, 10)
 
-                # select some elements in all_electrode_id as the cluster centers to add
-                cluster_centers_to_add = np.random.choice(all_electrode_id, size=n_clusters_to_add, replace=False)
+                    # select some elements in all_electrode_id as the cluster centers to add
+                    cluster_centers_to_add = np.random.choice(all_electrode_id, size=n_clusters_to_add, replace=False)
 
-                # add the clusters
-                for n in range(n_clusters_to_add):
-                    # size of the cluster
-                    cluster_size = np.random.randint(2, 4) # since we are using voxel2mm_1mm_spacing, a cluster_size of 5 would correspond to a 5x2=10 mm size in the atrium
+                    # add the clusters
+                    for n in range(n_clusters_to_add):
+                        # size of the cluster
+                        cluster_size = np.random.randint(2, 4) # since we are using voxel2mm_1mm_spacing, a cluster_size of 5 would correspond to a 5x2=10 mm size in the atrium
 
-                    # find all the electrodes that are within the cluster_size of the cluster center
-                    cluster_center = cluster_centers_to_add[n]
-                    cluster_electrodes = np.where(
-                        np.linalg.norm(node[all_electrode_id] - node[cluster_center], axis=1) <= cluster_size
-                    )[0]
-                    electrode_id_remaining = np.union1d(electrode_id_remaining, all_electrode_id[cluster_electrodes])
+                        # find all the electrodes that are within the cluster_size of the cluster center
+                        cluster_center = cluster_centers_to_add[n]
+                        cluster_electrodes = np.where(
+                            np.linalg.norm(node[all_electrode_id] - node[cluster_center], axis=1) <= cluster_size
+                        )[0]
+                        electrode_id_remaining = np.union1d(electrode_id_remaining, all_electrode_id[cluster_electrodes])
 
-                # remove electrodes
-                electrode_id_to_remove = np.setdiff1d(all_electrode_id, electrode_id_remaining)
-                x[:, electrode_id_to_remove] = 0
+                    # remove electrodes
+                    electrode_id_to_remove = np.setdiff1d(all_electrode_id, electrode_id_remaining)
+                    x[:, electrode_id_to_remove] = 0
 
-                debug_plot = 0
-                if debug_plot == 1:
-                    electrodes = node[electrode_id_remaining,:]
-                    import plotly.graph_objects as go
+                    x_variants.append(x)
 
-                    elev, azim = 70, -70
-                    elev_rad, azim_rad = np.deg2rad([elev, azim])
-                    camera_eye = dict(
-                        x=2 * np.cos(elev_rad) * np.cos(azim_rad),
-                        y=2 * np.cos(elev_rad) * np.sin(azim_rad),
-                        z=2 * np.sin(elev_rad),
-                    )
-                    fig = go.Figure(data=[
-                        go.Scatter3d(
-                            x=node[:, 0],
-                            y=node[:, 1],
-                            z=node[:, 2],
-                            mode='markers',
-                            marker=dict(size=1, color='gray'),
-                        ),
-                        go.Scatter3d(
-                            x=electrodes[:, 0],
-                            y=electrodes[:, 1],
-                            z=electrodes[:, 2],
-                            mode='markers',
-                            marker=dict(size=3, color='blue'),
-                        ),
-                    ])
-                    fig.update_layout(
-                        scene=dict(
-                            xaxis=dict(visible=False),
-                            yaxis=dict(visible=False),
-                            zaxis=dict(visible=False),
-                            aspectmode='data',
-                            dragmode='orbit',
-                            camera=dict(eye=camera_eye),
-                        ),
-                        showlegend=False,
-                    )
+                    debug_plot = 0
+                    if debug_plot == 1:
+                        electrodes = node[electrode_id_remaining,:]
+                        import plotly.graph_objects as go
 
-                    figure_name = file_names[i].replace('_simulation_results_', '_electrodes_')
-                    figure_path = parameters['result_folder'] / f'{figure_name}'
-                    fig.write_html(str(figure_path.with_suffix('.html')))
-                    fig.write_image(str(figure_path.with_suffix('.png')), scale=2)
-                    common.crop_image(str(figure_path.with_suffix('.png')))
+                        elev, azim = 70, -70
+                        elev_rad, azim_rad = np.deg2rad([elev, azim])
+                        camera_eye = dict(
+                            x=2 * np.cos(elev_rad) * np.cos(azim_rad),
+                            y=2 * np.cos(elev_rad) * np.sin(azim_rad),
+                            z=2 * np.sin(elev_rad),
+                        )
+                        fig = go.Figure(data=[
+                            go.Scatter3d(
+                                x=node[:, 0],
+                                y=node[:, 1],
+                                z=node[:, 2],
+                                mode='markers',
+                                marker=dict(size=1, color='gray'),
+                            ),
+                            go.Scatter3d(
+                                x=electrodes[:, 0],
+                                y=electrodes[:, 1],
+                                z=electrodes[:, 2],
+                                mode='markers',
+                                marker=dict(size=3, color='blue'),
+                            ),
+                        ])
+                        fig.update_layout(
+                            scene=dict(
+                                xaxis=dict(visible=False),
+                                yaxis=dict(visible=False),
+                                zaxis=dict(visible=False),
+                                aspectmode='data',
+                                dragmode='orbit',
+                                camera=dict(eye=camera_eye),
+                            ),
+                            showlegend=False,
+                        )
 
+                        figure_name = file_names[i].replace('_simulation_results_', '_electrodes_')
+                        figure_path = parameters['result_folder'] / f'{figure_name}'
+                        fig.write_html(str(figure_path.with_suffix('.html')))
+                        fig.write_image(str(figure_path.with_suffix('.png')), scale=2)
+                        common.crop_image(str(figure_path.with_suffix('.png')))
+            elif train_predict_flag == 0: # 0: predict
+                x_variants.append(x_electrode)
         elif data_type == 1: # clinical
             # load electrogram
             egm = clinical_data['electrogram_qrs_subtracted'] # shape (n_electrode, t)
@@ -314,34 +310,40 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
             mapped_electrodes = np.isfinite(voxel2mm_id_of_electrode)
             mapped_voxel_ids = voxel2mm_id_of_electrode[mapped_electrodes].astype(np.int64)
             x[:, mapped_voxel_ids] = x_electrode[:, mapped_electrodes]
+            x_variants = [x]
 
-        # apply a window to preserve only a single activation: retain a 50 ms window centered on the activation, with a 25 ms cosine taper on each side
-        n_time = x.shape[0]
-        distance_from_activation = np.abs(np.arange(n_time)[:, None] - activation_times[None, :])
-        taper_fraction = np.clip((distance_from_activation - 25) / 25, 0, 1)
-        window = 0.5 * (1 + np.cos(np.pi * taper_fraction))
-        window[:, ~np.isfinite(activation_times)] = 0
-        x = x * window
+        for x in x_variants:
+            # apply a window to preserve only a single activation: retain a 50 ms window centered on the activation, with a 25 ms cosine taper on each side
+            n_time = x.shape[0]
+            distance_from_activation = np.abs(np.arange(n_time)[:, None] - activation_times[None, :])
+            taper_fraction = np.clip((distance_from_activation - 25) / 25, 0, 1)
+            window = 0.5 * (1 + np.cos(np.pi * taper_fraction))
+            window[:, ~np.isfinite(activation_times)] = 0
+            x = x * window
 
-        # normalize electrogram to unit interval
-        x = normalize_to_unit_interval(x)
+            # normalize electrogram to unit interval
+            x = normalize_to_unit_interval(x)
         
-        # plot some of the electrograms for debugging
-        debug_plot = 0
-        if debug_plot == 1:
-            ids = np.random.choice(x_electrode.shape[1], size=5, replace=False)
-            plt.figure(figsize=(10, 6))
-            for i in range(len(ids)):
-                plt.plot(x[:, ids[i]] + i*2, label=f'Node {ids[i]}')
-            plt.title(f'electrograms as training inputs')
-            plt.xlabel('Time (ms)')
-            plt.ylabel('Normalized Amplitude')
-            plt.legend()
-            figure_path = parameters['result_folder'] / f'electrograms.png'
-            plt.savefig(figure_path)
-            plt.close()
+            # plot some of the electrograms for debugging
+            debug_plot = 0
+            if debug_plot == 1:
+                ids = np.random.choice(x_electrode.shape[1], size=5, replace=False)
+                plt.figure(figsize=(10, 6))
+                for i in range(len(ids)):
+                    plt.plot(x[:, ids[i]] + i*2, label=f'Node {ids[i]}')
+                plt.title(f'electrograms as training inputs')
+                plt.xlabel('Time (ms)')
+                plt.ylabel('Normalized Amplitude')
+                plt.legend()
+                figure_path = parameters['result_folder'] / f'electrograms.png'
+                plt.savefig(figure_path)
+                plt.close()
         
-        x_temp.append(x)
+            b = len(x_temp) # each electrode distribution is a separate sparse-tensor batch item
+            batch_indices = torch.full((n_nodes, 1), b, dtype=torch.int32)
+            nodes_temp.append(torch.cat([batch_indices, torch.from_numpy(node).int()], dim=1)) # repeatedly stack the same node coordinates for each electrode distribution, since the nodes are the same for all electrode distributions
+            x_temp.append(x)
+            y_temp.append(y) # repeatly stack y for each electrode distribution, since the target is the same for all electrode distributions
 
     nodes_batch = torch.cat(nodes_temp, dim=0).to(parameters['device'])  # (batch * n_nodes, 4) = [batch_indices | x | y | z]
 

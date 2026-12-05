@@ -166,7 +166,7 @@ def train_model(parameters, arrhythmia_flag, train_predict_flag):
                 start_idx = batch_idx * parameters['batch_size']
                 end_idx = min((batch_idx + 1) * parameters['batch_size'], n_validation_samples)
 
-                neural_network_input, neural_network_target = utility.load_input_and_target(start_idx, end_idx, file_names_validation, name_prefixes, parameters, 0, arrhythmia_flag)
+                neural_network_input, neural_network_target = utility.load_input_and_target(start_idx, end_idx, file_names_validation, name_prefixes, parameters, 0, arrhythmia_flag, 0)
                 
                 # forward pass (no gradient tracking)
                 outputs = parameters['model'](neural_network_input)
