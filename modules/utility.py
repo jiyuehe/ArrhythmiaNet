@@ -251,7 +251,7 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
                 electrode_id_to_remove = np.setdiff1d(all_electrode_id, electrode_id_remaining)
                 x[:, electrode_id_to_remove] = 0
 
-                debug_plot = 1
+                debug_plot = 0
                 if debug_plot == 1:
                     electrodes = node[electrode_id_remaining,:]
                     import plotly.graph_objects as go
