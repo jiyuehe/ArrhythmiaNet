@@ -15,6 +15,7 @@
 
 #%%
 import os
+os.environ.setdefault('OMP_NUM_THREADS', '12') # set before importing MinkowskiEngine (including through modules)
 from pathlib import Path
 script_dir = os.path.dirname(os.path.abspath(__file__)) # get the path of the current script
 import modules
@@ -27,7 +28,7 @@ torch.cuda.empty_cache() # release unused cached CUDA memory
 # settings
 train_predict_flag = 1 # 1: train; 0: predict
 testing_data_flag = 0 # 0: simulation data; 1: clinical data
-arrhythmia_flag = 1 # 0: focal; 1: flutter
+arrhythmia_flag = 0 # 0: focal; 1: flutter
 continue_training_flag = 1 # 0: train from scratch; 1: load best_unet_model.pth and continue training
 
 parameters = {}
@@ -90,8 +91,11 @@ if train_predict_flag == 1:
 
    if continue_training_flag == 1: # load pre-trained model to continue training
       model_path = parameters['result_folder'] / 'best_unet_model.pth'
-      print(f'loading pre-trained model from {model_path}')
-      parameters['model'].load_state_dict(torch.load(model_path, map_location=parameters['device']))
+      if model_path.is_file():
+         parameters['model'].load_state_dict(torch.load(model_path, map_location=parameters['device']))
+         print(f'loaded pre-trained model from {model_path}')
+      else:
+         print(f'pre-trained model not found at {model_path}; training from scratch')
 
    # train the model
    modules.train_predict.train_model(parameters, arrhythmia_flag, train_predict_flag)
