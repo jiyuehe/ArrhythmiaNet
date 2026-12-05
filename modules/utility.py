@@ -293,7 +293,7 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
                     figure_name = file_names[i].replace('_simulation_results_', '_electrodes_')
                     figure_path = parameters['result_folder'] / f'{figure_name}'
                     fig.write_html(str(figure_path.with_suffix('.html')))
-                    fig.write_image(str(figure_path.with_suffix('.png')))
+                    fig.write_image(str(figure_path.with_suffix('.png')), scale=2)
                     common.crop_image(str(figure_path.with_suffix('.png')))
 
         elif data_type == 1: # clinical
