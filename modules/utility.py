@@ -204,7 +204,7 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
                 electrode_id_remaining = np.setdiff1d(electrode_id_remaining, electrode_id_to_remove)
 
                 # number of clusters to remove
-                n_clusters = np.random.randint(5, 20) 
+                n_clusters = np.random.randint(5, 15)
 
                 # select some elements in electrode_id_remaining as the cluster centers to remove
                 cluster_centers = np.random.choice(electrode_id_remaining, size=n_clusters, replace=False) 
@@ -213,7 +213,7 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
                 electrode_id_to_remove = []
                 for n in range(n_clusters):
                     # size of the cluster
-                    cluster_size = np.random.randint(1, 5) # since we are using voxel2mm_1mm_spacing, a cluster_size of 5 would correspond to a 5x2=10 mm size in the atrium
+                    cluster_size = np.random.randint(4, 8) # since we are using voxel2mm_1mm_spacing, a cluster_size of 5 would correspond to a 5x2=10 mm size in the atrium
 
                     # find all the electrodes that are within the cluster_size of the cluster center
                     cluster_center = cluster_centers[n]
@@ -225,7 +225,7 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
                 electrode_id_remaining = np.setdiff1d(electrode_id_remaining, electrode_id_to_remove)
 
                 # number of clusters to add
-                n_clusters_to_add = np.random.randint(0, 10)
+                n_clusters_to_add = np.random.randint(3, 10)
 
                 # select some elements in all_electrode_id as the cluster centers to add
                 cluster_centers_to_add = np.random.choice(all_electrode_id, size=n_clusters_to_add, replace=False)
@@ -233,7 +233,7 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
                 # add the clusters
                 for n in range(n_clusters_to_add):
                     # size of the cluster
-                    cluster_size = np.random.randint(1, 5) # since we are using voxel2mm_1mm_spacing, a cluster_size of 5 would correspond to a 5x2=10 mm size in the atrium
+                    cluster_size = np.random.randint(2, 4) # since we are using voxel2mm_1mm_spacing, a cluster_size of 5 would correspond to a 5x2=10 mm size in the atrium
 
                     # find all the electrodes that are within the cluster_size of the cluster center
                     cluster_center = cluster_centers_to_add[n]
