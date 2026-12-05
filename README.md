@@ -35,6 +35,11 @@ To exit docker, command line
 exit
 ```
 
+Personal note:
+To save the Tmux Terminal text,
+exit Docker
+tmux capture-pane -p -S - > /home/j/Desktop/terminal_note.txt
+
 Install Minkowski Engine Docker  
 ==============================  
 Install standard Docker Engine in Ubuntu  
