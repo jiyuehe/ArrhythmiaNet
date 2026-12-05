@@ -188,10 +188,10 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
 
             y = np.stack((y1, y2, y3), axis=1)
 
-        y_temp.append(y)
-
-        N_different_electrode_distributions = 3
-        
+        if train_predict_flag == 1: # 1: train
+            N_different_electrode_distributions = 3
+            y_temp.extend([y] * N_different_electrode_distributions)
+            y = y_temp
 
         # load electrograms
         # ------------------------------
@@ -202,8 +202,9 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
                 x_electrode = electrogram_results['electrogram_unipolar'][parameters['t_start']:parameters['t_end']:parameters['time_step'], :] # shape (t, n_electrode)
             x = x_electrode
 
-
             if train_predict_flag == 1: # 1: train
+                x_temp = x_electrode.copy()
+
                 # make some of the electrodes have no electrogram data by setting them to zero
                 all_electrode_id = np.arange(x_electrode.shape[1])
                 electrode_id_remaining = all_electrode_id.copy()
