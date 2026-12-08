@@ -96,3 +96,12 @@ def plot_truth_and_predicted_map(truth_data, predicted_data, file_names_test, pa
         error_mae = np.nanmean(np.abs(data_predicted - data_truth)) # mean absolute error on normalized activation time
         fig_name = parameters['result_folder'] / f'{file_names_test[sample_id][:-4]}_map_predict_MAE_{error_mae:.4f}.png'
         common.electroanatomical_map_on_voxel_cube(node, data_predicted, color_tpye, fig_name)
+
+        # errors
+        if arrhythmia_flag == 0: # focal
+            activation_time_error = error_mae * (np.max(data_truth) - np.min(data_truth))
+            print(f'  MAE on activation time: {activation_time_error:.4f}')
+
+        elif arrhythmia_flag == 1: # flutter
+            phase_error = error_mae * 360
+            print(f'  MAE on phase: {phase_error:.4f} degrees')
