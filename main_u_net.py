@@ -156,18 +156,28 @@ if train_predict_flag == 0:
 
       segment_counts = []
       electrode_counts = []
+      voxel_counts = []
       for file_name, _ in file_names_test:
          name_prefix = file_name[:-len('_clinical_data.npz')]
          catheter_path = parameters['data_folder_patient'] / f'{name_prefix}_carto_catheter_processed.npz'
          with np.load(catheter_path, allow_pickle=False) as catheter_data:
-            n_segments, n_electrodes_per_segment, _ = catheter_data['electrode_positions'].shape
-         n_electrodes = n_segments * n_electrodes_per_segment
+            n_segments = catheter_data['electrode_positions'].shape[0]
+         clinical_path = parameters['data_folder_processed_clinical'] / file_name
+         with np.load(clinical_path, allow_pickle=False) as clinical_data:
+            activation_times = clinical_data['activation_times']
+         mesh_path = parameters['data_folder_mesh'] / f'{name_prefix}_mesh.npz'
+         with np.load(mesh_path, allow_pickle=False) as mesh_data:
+            n_voxels = mesh_data['voxel'].shape[0]
+         n_electrodes = np.count_nonzero(np.isfinite(activation_times) & (activation_times != 0))
          segment_counts.append(n_segments)
          electrode_counts.append(n_electrodes)
-         print(f'{file_name}: {n_segments} catheter recording segments, {n_electrodes} total electrodes')
+         voxel_counts.append(n_voxels)
+         print(f'{file_name}: {n_segments} catheter recording segments, '
+               f'{n_electrodes} good electrodes, {n_voxels} 1 mm voxels')
 
       for label, counts in (('Catheter recording segments', segment_counts),
-                            ('Total electrodes', electrode_counts)):
+                            ('Good electrodes', electrode_counts),
+                            ('1 mm voxels', voxel_counts)):
          if counts:
             print(f'{label}: {np.mean(counts):.1f} +/- {np.std(counts):.1f} (n={len(counts)}), min {np.min(counts)}, max {np.max(counts)}')
          else:

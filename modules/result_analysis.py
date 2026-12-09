@@ -175,7 +175,8 @@ def plot_truth_and_predicted_map(truth_data, predicted_data, file_names_test, pa
         ):
             finite_values = np.asarray(values)[np.isfinite(values)]
             if finite_values.size:
-                print(f'{label}: {finite_values.mean():.1f} +/- {finite_values.std():.1f} {unit} (n={finite_values.size})')
+                print(f'{label}: {finite_values.mean():.1f} +/- {finite_values.std():.1f} {unit} '
+                      f'(min={finite_values.min():.1f}, max={finite_values.max():.1f}, n={finite_values.size})')
             else:
                 print(f'{label}: unavailable (n=0)')
     elif arrhythmia_flag == 1: # flutter
@@ -190,6 +191,7 @@ def plot_truth_and_predicted_map(truth_data, predicted_data, file_names_test, pa
         finite_errors = np.asarray([error for _, error in phase_errors])
         finite_errors = finite_errors[np.isfinite(finite_errors)]
         if finite_errors.size:
-            print(f'Phase error: {finite_errors.mean():.1f} +/- {finite_errors.std():.1f} degrees (n={finite_errors.size})')
+            print(f'Phase error: {finite_errors.mean():.1f} +/- {finite_errors.std():.1f} degrees '
+                  f'(min={finite_errors.min():.1f}, max={finite_errors.max():.1f}, n={finite_errors.size})')
         else:
             print('Phase error: unavailable (n=0)')
