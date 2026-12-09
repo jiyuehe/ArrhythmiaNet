@@ -107,14 +107,13 @@ if train_predict_flag == 1:
 if train_predict_flag == 0:
    print('model prediction')
 
-   parameters['model'].load_state_dict(torch.load(parameters['result_folder'] / 'best_unet_model.pth', map_location=parameters['device'])) # load the best model
-
    if testing_data_flag == 0: # simulation
       N = 10
       file_names_test = np.array(parameters['file_names_test'])
       if N < len(file_names_test):
          indices = np.linspace(0, len(file_names_test) - 1, N, dtype=int) # uniformly sample N files
          file_names_test = file_names_test[indices]
+      prediction_groups = [(arrhythmia_flag, file_names_test)]
    elif testing_data_flag == 1: # clinical
       file_names_test_focal = [
          '10_2-LA FAM',
@@ -143,25 +142,74 @@ if train_predict_flag == 0:
          '114_1-LA fam afl 250_pre abl',
       ]
 
-      # add '_clinical_data.npz' to file name ends
-      file_names_test_focal = [name + '_clinical_data.npz' for name in file_names_test_focal]
-      file_names_test_flutter = [name + '_clinical_data.npz' for name in file_names_test_flutter]
+      # Keep the arrhythmia type with each file so both clinical groups are tested.
+      file_names_test = (
+         [(name + '_clinical_data.npz', 0) for name in file_names_test_focal]
+         + [(name + '_clinical_data.npz', 1) for name in file_names_test_flutter]
+      )
 
-      if arrhythmia_flag == 0:
-         file_names_test = file_names_test_focal
-      elif arrhythmia_flag == 1:
-         file_names_test = file_names_test_flutter
+      if not parameters['data_folder_patient'].is_dir():
+         raise FileNotFoundError(
+            f"Clinical catheter directory is unavailable: {parameters['data_folder_patient']}. "
+            "If running in Docker, mount this host directory into the container (see README.md)."
+         )
 
-   predicted_data, truth_data = modules.train_predict.predict(parameters, file_names_test, testing_data_flag, arrhythmia_flag, train_predict_flag)
+      segment_counts = []
+      electrode_counts = []
+      for file_name, _ in file_names_test:
+         name_prefix = file_name[:-len('_clinical_data.npz')]
+         catheter_path = parameters['data_folder_patient'] / f'{name_prefix}_carto_catheter_processed.npz'
+         with np.load(catheter_path, allow_pickle=False) as catheter_data:
+            n_segments, n_electrodes_per_segment, _ = catheter_data['electrode_positions'].shape
+         n_electrodes = n_segments * n_electrodes_per_segment
+         segment_counts.append(n_segments)
+         electrode_counts.append(n_electrodes)
+         print(f'{file_name}: {n_segments} catheter recording segments, {n_electrodes} total electrodes')
 
-   # convert all elements to numpy arrays if they are tensors
-   predicted_data = [x.numpy() if hasattr(x, 'numpy') else x for x in predicted_data]
-   truth_data = [x.numpy() if hasattr(x, 'numpy') else x for x in truth_data]
+      for label, counts in (('Catheter recording segments', segment_counts),
+                            ('Total electrodes', electrode_counts)):
+         if counts:
+            print(f'{label}: {np.mean(counts):.1f} +/- {np.std(counts):.1f} (n={len(counts)}), min {np.min(counts)}, max {np.max(counts)}')
+         else:
+            print(f'{label}: unavailable (n=0)')
 
-   print('prediction done')
+      prediction_groups = [
+         (flag, [name for name, file_flag in file_names_test if file_flag == flag])
+         for flag in (0, 1)
+      ]
 
-   # plot the predicted and true activation time maps
-   modules.result_analysis.plot_truth_and_predicted_map(truth_data, predicted_data, file_names_test, parameters, testing_data_flag, arrhythmia_flag)
+   for prediction_arrhythmia_flag, group_file_names in prediction_groups:
+      if testing_data_flag == 1:
+         # Focal and flutter checkpoints have different output channels.
+         if prediction_arrhythmia_flag == 0:
+            parameters['result_folder'] = Path(script_dir) / 'result' / 'focal'
+            parameters['model'] = modules.unet_minkowski.MinkowskiUNet(
+               in_channels=parameters['n_timepoints'], out_channels=1, D=3
+            ).to(parameters['device'])
+         else:
+            parameters['result_folder'] = Path(script_dir) / 'result' / 'flutter'
+            parameters['model'] = modules.unet_minkowski.MinkowskiUNet(
+               in_channels=parameters['n_timepoints'], out_channels=3, D=3,
+               out_activation='sin_cos_mask'
+            ).to(parameters['device'])
+
+      model_path = parameters['result_folder'] / 'best_unet_model.pth'
+      parameters['model'].load_state_dict(torch.load(model_path, map_location=parameters['device']))
+
+      predicted_data, truth_data = modules.train_predict.predict(
+         parameters, group_file_names, testing_data_flag, prediction_arrhythmia_flag, train_predict_flag
+      )
+
+      # convert all elements to numpy arrays if they are tensors
+      predicted_data = [x.numpy() if hasattr(x, 'numpy') else x for x in predicted_data]
+      truth_data = [x.numpy() if hasattr(x, 'numpy') else x for x in truth_data]
+
+      print('prediction done')
+
+      # plot the predicted and true activation time maps
+      modules.result_analysis.plot_truth_and_predicted_map(
+         truth_data, predicted_data, group_file_names, parameters, testing_data_flag, prediction_arrhythmia_flag
+      )
 
 print('done')
 

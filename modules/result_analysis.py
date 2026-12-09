@@ -48,26 +48,6 @@ def plot_loss_history(result_folder):
     plt.close()
 
 def plot_truth_and_predicted_map(truth_data, predicted_data, file_names_test, parameters, testing_data_flag, arrhythmia_flag):
-    if testing_data_flag == 1:
-        segment_counts = []
-        electrode_counts = []
-        for file_name in file_names_test:
-            name_prefix = file_name.removesuffix('_clinical_data.npz')
-            catheter_path = parameters['data_folder_patient'] / f'{name_prefix}_carto_catheter_processed.npz'
-            with np.load(catheter_path, allow_pickle=False) as catheter_data:
-                n_segments, n_electrodes_per_segment, _ = catheter_data['electrode_positions'].shape
-            n_electrodes = n_segments * n_electrodes_per_segment
-            segment_counts.append(n_segments)
-            electrode_counts.append(n_electrodes)
-            print(f'{file_name}: {n_segments} catheter recording segments, {n_electrodes} total electrodes')
-
-        for label, counts in (('Catheter recording segments', segment_counts),
-                              ('Total electrodes', electrode_counts)):
-            if counts:
-                print(f'{label}: {np.mean(counts):.1f} +/- {np.std(counts):.1f} (n={len(counts)})')
-            else:
-                print(f'{label}: unavailable (n=0)')
-
     n_samples = len(predicted_data)
     focal_errors = []
     phase_errors = []
