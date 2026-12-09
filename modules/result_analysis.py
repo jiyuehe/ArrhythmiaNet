@@ -99,8 +99,56 @@ def plot_truth_and_predicted_map(truth_data, predicted_data, file_names_test, pa
 
         # errors
         if arrhythmia_flag == 0: # focal
-            activation_time_error = error_mae * (np.max(data_truth) - np.min(data_truth))
-            print(f'  MAE on activation time: {activation_time_error:.4f}')
+            early_cutoff_ms = 10 # relative to the earliest activation in this sample
+            if train_predict_flag == 0: # simulation
+                # Recover the time span used to normalize this sample's activation map.
+                with np.load(parameters['data_folder_simulation'] / file_names_test[sample_id]) as simulation_data:
+                    activation_times = simulation_data['lat_voxel'][mesh_data['voxel_id_of_voxel2mm']]
+                activation_range_ms = np.nanmax(activation_times) - np.nanmin(activation_times)
+                truth_early = np.isfinite(data_truth) & (data_truth * activation_range_ms < early_cutoff_ms)
+                predicted_early = np.zeros(node.shape[0], dtype=bool)
+                finite_predicted = np.isfinite(data_predicted)
+                if finite_predicted.any():
+                    predicted_relative_times = (data_predicted[finite_predicted] - data_predicted[finite_predicted].min()) * activation_range_ms
+                    predicted_early[finite_predicted] = predicted_relative_times < early_cutoff_ms
+            else: # clinical
+                with np.load(parameters['data_folder_processed_clinical'] / file_names_test[sample_id], allow_pickle=True) as clinical_data:
+                    electrode_times = clinical_data['activation_times']
+                    voxel_ids = clinical_data['voxel2mm_id_of_electrode']
+                # This is the range used to normalize the clinical target.
+                activation_range_ms = np.nanmax(electrode_times) - np.nanmin(electrode_times)
+                mapped = np.isfinite(electrode_times) & np.isfinite(voxel_ids)
+                truth_early = np.zeros(node.shape[0], dtype=bool)
+                predicted_early = np.zeros(node.shape[0], dtype=bool)
+                if mapped.any():
+                    mapped_times = electrode_times[mapped]
+                    mapped_voxel_ids = voxel_ids[mapped].astype(int)
+                    mapped_relative_times = mapped_times - mapped_times.min()
+                    truth_early[mapped_voxel_ids[mapped_relative_times < early_cutoff_ms]] = True
+                    predicted_values = data_predicted[mapped_voxel_ids]
+                    finite_predicted = np.isfinite(predicted_values)
+                    if finite_predicted.any():
+                        predicted_relative_times = (predicted_values[finite_predicted] - predicted_values[finite_predicted].min()) * activation_range_ms
+                        predicted_early[mapped_voxel_ids[finite_predicted]] = predicted_relative_times < early_cutoff_ms
+
+            activation_time_error = error_mae * activation_range_ms
+            print(f'  MAE on activation time: {activation_time_error:.4f} ms')
+            if train_predict_flag == 1: # clinical
+                print(f'  mapped electrodes within {early_cutoff_ms} ms: '
+                      f'truth {np.count_nonzero(truth_early)}, predicted {np.count_nonzero(predicted_early)}')
+
+            if truth_early.any() and predicted_early.any():
+                truth_location = node[truth_early].mean(axis=0)
+                predicted_location = node[predicted_early].mean(axis=0)
+                focal_source_error = np.linalg.norm(predicted_location - truth_location)
+                print(f'  Focal source location error: {focal_source_error:.4f} mm')
+            else:
+                voxel_type = 'mapped electrode voxels' if train_predict_flag == 1 else 'voxels'
+                if not truth_early.any():
+                    print(f'  No truth {voxel_type} activated before {early_cutoff_ms} ms')
+                if not predicted_early.any():
+                    print(f'  No predicted {voxel_type} activated before {early_cutoff_ms} ms')
+                print('  Focal source location error: unavailable')
 
         elif arrhythmia_flag == 1: # flutter
             phase_error = error_mae * 360
