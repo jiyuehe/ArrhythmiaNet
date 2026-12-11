@@ -91,14 +91,17 @@ def plot_truth_and_predicted_map(truth_data, predicted_data, file_names_test, pa
             
             color_tpye = 'red-magenta'
 
-        # plot truth map
-        fig_name = parameters['result_folder'] / f'{file_names_test[sample_id][:-4]}_map_truth.png'
-        common.electroanatomical_map_on_voxel_cube(node, data_truth, color_tpye, fig_name)
-
-        # plot predicted map
         error_mae = np.nanmean(np.abs(data_predicted - data_truth)) # mean absolute error on normalized activation time
-        fig_name = parameters['result_folder'] / f'{file_names_test[sample_id][:-4]}_map_predict_MAE_{error_mae:.4f}.png'
-        common.electroanatomical_map_on_voxel_cube(node, data_predicted, color_tpye, fig_name)
+
+        do_flag = 0
+        if do_flag == 1:
+            # plot truth map
+            fig_name = parameters['result_folder'] / f'{file_names_test[sample_id][:-4]}_map_truth.png'
+            common.electroanatomical_map_on_voxel_cube(node, data_truth, color_tpye, fig_name)
+
+            # plot predicted map
+            fig_name = parameters['result_folder'] / f'{file_names_test[sample_id][:-4]}_map_predict_MAE_{error_mae:.4f}.png'
+            common.electroanatomical_map_on_voxel_cube(node, data_predicted, color_tpye, fig_name)
 
         # errors
         if arrhythmia_flag == 0: # focal
@@ -171,12 +174,12 @@ def plot_truth_and_predicted_map(truth_data, predicted_data, file_names_test, pa
 
         for label, values, unit in (
             ('Activation time error', [row[1] for row in focal_errors], 'ms'),
-            ('Focal source location error', [row[2] for row in focal_errors], 'mm'),
+            ('Focal center localization error', [row[2] for row in focal_errors], 'mm'),
         ):
             finite_values = np.asarray(values)[np.isfinite(values)]
             if finite_values.size:
                 print(f'{label}: {finite_values.mean():.1f} +/- {finite_values.std():.1f} {unit} '
-                      f'(min={finite_values.min():.1f}, max={finite_values.max():.1f}, n={finite_values.size})')
+                      f'(range {finite_values.min():.1f}-{finite_values.max():.1f})')
             else:
                 print(f'{label}: unavailable (n=0)')
     elif arrhythmia_flag == 1: # flutter
@@ -192,6 +195,6 @@ def plot_truth_and_predicted_map(truth_data, predicted_data, file_names_test, pa
         finite_errors = finite_errors[np.isfinite(finite_errors)]
         if finite_errors.size:
             print(f'Phase error: {finite_errors.mean():.1f} +/- {finite_errors.std():.1f} degrees '
-                  f'(min={finite_errors.min():.1f}, max={finite_errors.max():.1f}, n={finite_errors.size})')
+                  f'(range {finite_errors.min():.1f}-{finite_errors.max():.1f})')
         else:
             print('Phase error: unavailable (n=0)')

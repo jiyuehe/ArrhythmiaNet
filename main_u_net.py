@@ -27,7 +27,7 @@ torch.cuda.empty_cache() # release unused cached CUDA memory
 #%%
 # settings
 train_predict_flag = 0 # 1: train; 0: predict
-testing_data_flag = 1 # 0: simulation data; 1: clinical data
+testing_data_flag = 0 # 0: simulation data; 1: clinical data
 arrhythmia_flag = 1 # 0: focal; 1: flutter
 continue_training_flag = 1 # 0: train from scratch; 1: load best_unet_model.pth and continue training
 
@@ -108,7 +108,7 @@ if train_predict_flag == 0:
    print('model prediction')
 
    if testing_data_flag == 0: # simulation
-      N = 10
+      N = len(file_names_test)
       file_names_test = np.array(parameters['file_names_test'])
       if N < len(file_names_test):
          indices = np.linspace(0, len(file_names_test) - 1, N, dtype=int) # uniformly sample N files
