@@ -13,7 +13,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import csv
 import sys
 from pathlib import Path
 from platform import node
@@ -93,7 +92,7 @@ def plot_truth_and_predicted_map(truth_data, predicted_data, file_names_test, pa
 
         error_mae = np.nanmean(np.abs(data_predicted - data_truth)) # mean absolute error on normalized activation time
 
-        do_flag = 0
+        do_flag = 1
         if do_flag == 1:
             # plot truth map
             fig_name = parameters['result_folder'] / f'{file_names_test[sample_id][:-4]}_map_truth.png'
@@ -156,25 +155,17 @@ def plot_truth_and_predicted_map(truth_data, predicted_data, file_names_test, pa
                 if not predicted_early.any():
                     print(f'  no predicted {voxel_type} activated before {early_cutoff_ms} ms')
                 print('  focal source location error: unavailable')
-            focal_errors.append((file_names_test[sample_id], activation_time_error, focal_source_error))
+            focal_errors.append((activation_time_error, focal_source_error))
 
         elif arrhythmia_flag == 1: # flutter
             phase_error = error_mae * 360
             print(f'  MAE on phase: {phase_error:.4f} degrees')
-            phase_errors.append((file_names_test[sample_id], phase_error))
+            phase_errors.append(phase_error)
 
     if arrhythmia_flag == 0: # focal
-        error_path = parameters['result_folder'] / 'focal_prediction_errors.csv'
-        with open(error_path, 'w', newline='') as error_file:
-            writer = csv.writer(error_file)
-            writer.writerow(('file_name', 'activation_time_error_ms', 'focal_source_error_mm'))
-            for file_name, activation_time_error, focal_source_error in focal_errors:
-                writer.writerow((file_name, f'{activation_time_error:.6f}', f'{focal_source_error:.6f}'))
-        print(f'Saved focal prediction errors to {error_path}')
-
         for label, values, unit in (
-            ('Activation time error', [row[1] for row in focal_errors], 'ms'),
-            ('Focal center localization error', [row[2] for row in focal_errors], 'mm'),
+            ('Activation time error', [row[0] for row in focal_errors], 'ms'),
+            ('Focal center localization error', [row[1] for row in focal_errors], 'mm'),
         ):
             finite_values = np.asarray(values)[np.isfinite(values)]
             if finite_values.size:
@@ -183,15 +174,7 @@ def plot_truth_and_predicted_map(truth_data, predicted_data, file_names_test, pa
             else:
                 print(f'{label}: unavailable (n=0)')
     elif arrhythmia_flag == 1: # flutter
-        error_path = parameters['result_folder'] / 'flutter_prediction_errors.csv'
-        with open(error_path, 'w', newline='') as error_file:
-            writer = csv.writer(error_file)
-            writer.writerow(('file_name', 'phase_error_degrees'))
-            for file_name, phase_error in phase_errors:
-                writer.writerow((file_name, f'{phase_error:.6f}'))
-        print(f'Saved flutter prediction errors to {error_path}')
-
-        finite_errors = np.asarray([error for _, error in phase_errors])
+        finite_errors = np.asarray(phase_errors)
         finite_errors = finite_errors[np.isfinite(finite_errors)]
         if finite_errors.size:
             print(f'Phase error: {finite_errors.mean():.1f} +/- {finite_errors.std():.1f} degrees '
