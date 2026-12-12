@@ -193,27 +193,34 @@ def electrode_positions_and_activation_color(
             [2, 3, 7], [2, 7, 6],
             [3, 0, 4], [3, 4, 7],
         ])
-        voxel_vertices = (
-            electrode_positions[voxel_ids, None, :] + cube_corners[None, :, :]
-        ).reshape(-1, 3)
-        voxel_faces = (
-            cube_triangles[None, :, :] + 8 * np.arange(voxel_ids.size)[:, None, None]
-        ).reshape(-1, 3)
-        activation_fig.add_trace(
-            go.Mesh3d(
-                x=voxel_vertices[:, 0],
-                y=voxel_vertices[:, 1],
-                z=voxel_vertices[:, 2],
-                i=voxel_faces[:, 0],
-                j=voxel_faces[:, 1],
-                k=voxel_faces[:, 2],
-                facecolor=np.repeat(voxel_colors, cube_triangles.shape[0]),
-                flatshading=True,
-                name='Electrode voxels',
-                text=np.repeat(voxel_text, cube_corners.shape[0]),
-                hovertemplate='%{text}<extra></extra>',
+        has_activation = valid_activation[voxel_ids]
+        for selected, opacity in ((~has_activation, 0.2 if suffix == 'voxel_interpolated' else 1.0),
+                                  (has_activation, 1.0)):
+            selected_ids = voxel_ids[selected]
+            if not selected_ids.size:
+                continue
+            voxel_vertices = (
+                electrode_positions[selected_ids, None, :] + cube_corners[None, :, :]
+            ).reshape(-1, 3)
+            voxel_faces = (
+                cube_triangles[None, :, :] + 8 * np.arange(selected_ids.size)[:, None, None]
+            ).reshape(-1, 3)
+            activation_fig.add_trace(
+                go.Mesh3d(
+                    x=voxel_vertices[:, 0],
+                    y=voxel_vertices[:, 1],
+                    z=voxel_vertices[:, 2],
+                    i=voxel_faces[:, 0],
+                    j=voxel_faces[:, 1],
+                    k=voxel_faces[:, 2],
+                    facecolor=np.repeat(voxel_colors[selected], cube_triangles.shape[0]),
+                    opacity=opacity,
+                    flatshading=True,
+                    name='Electrode voxels',
+                    text=np.repeat(np.asarray(voxel_text)[selected], cube_corners.shape[0]),
+                    hovertemplate='%{text}<extra></extra>',
+                )
             )
-        )
 
     activation_fig.update_layout(
         dragmode='orbit',

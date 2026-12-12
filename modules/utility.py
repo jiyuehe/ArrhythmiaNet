@@ -120,7 +120,7 @@ def normalize_to_unit_interval(values):
         range_value = max_value - min_value
 
         if range_value == 0:
-            return np.zeros_like(values, dtype=np.float32)
+            return np.where(np.isfinite(values), 0, np.nan).astype(np.float32)
 
         return ((values - min_value) / range_value).astype(np.float32)
 

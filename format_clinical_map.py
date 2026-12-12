@@ -19,11 +19,13 @@ import numpy as np
 import plotly.graph_objects as go
 import modules
 from scipy.interpolate import griddata
-from scipy.spatial import QhullError
+from scipy.spatial import QhullError, cKDTree
 
 #%%
 # interpolate activation times from mapped electrodes to all voxels
 def interpolate_voxel_field(activation_times, voxel2mm, voxel2mm_id_of_electrode, map_type):
+    extrapolation_limit_mm = 5
+
     valid_electrodes = np.isfinite(activation_times) & np.isfinite(voxel2mm_id_of_electrode)
     if not np.any(valid_electrodes):
         return np.full(voxel2mm.shape[0], np.nan)
@@ -35,9 +37,8 @@ def interpolate_voxel_field(activation_times, voxel2mm, voxel2mm_id_of_electrode
         finite_activation_times = activation_times[np.isfinite(activation_times)]
         activation_min = finite_activation_times.min()
         cycle_length = np.ptp(finite_activation_times) # range of activation times: max(activation_times) - min(activation_times)
-        if cycle_length == 0:
-            return np.full(voxel2mm.shape[0], activation_min)
-        phase = 2 * np.pi * (source_values - activation_min) / cycle_length
+        phase = (2 * np.pi * (source_values - activation_min) / cycle_length
+                 if cycle_length > 0 else np.zeros_like(source_values))
         values_to_interpolate = np.column_stack((np.sin(phase), np.cos(phase)))
     else:
         values_to_interpolate = source_values
@@ -59,9 +60,10 @@ def interpolate_voxel_field(activation_times, voxel2mm, voxel2mm_id_of_electrode
     else:
         missing = ~np.isfinite(interpolated)
     if np.any(missing):
-        interpolated[missing] = griddata(
-            source_points, values_to_interpolate, voxel2mm[missing], method='nearest'
-        )
+        missing_ids = np.flatnonzero(missing)
+        distances, nearest_source_ids = cKDTree(source_points).query(voxel2mm[missing_ids])
+        within_limit = distances <= extrapolation_limit_mm
+        interpolated[missing_ids[within_limit]] = values_to_interpolate[nearest_source_ids[within_limit]]
     if map_type == 'flutter':
         interpolated[source_voxel_ids] = values_to_interpolate
         phase = np.mod(np.arctan2(interpolated[:, 0], interpolated[:, 1]), 2 * np.pi)
@@ -87,7 +89,7 @@ clinical_file_paths = list(parameters['data_folder_patient'].glob('*_carto_cathe
 # sort file names according to the patient id in front of the first '_'
 clinical_file_paths.sort(key=lambda file: int(file.name.split('_', 1)[0]))
 
-focal_patient_id = [10]#[10, 16, 40, 60, 89, 90, 91, 92, 94, 95, 99, 100, 101, 112]
+focal_patient_id = [10, 16, 40, 60, 89, 90, 91, 92, 94, 95, 99, 100, 101, 112]
 flutter_patient_id = []#[19, 102, 107, 114]
 
 for data_id in range(len(clinical_file_paths)):

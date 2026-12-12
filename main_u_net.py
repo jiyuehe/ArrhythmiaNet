@@ -116,8 +116,8 @@ if train_predict_flag == 0:
       prediction_groups = [(arrhythmia_flag, file_names_test)]
    elif testing_data_flag == 1: # clinical
       file_names_test_focal = [
-         '10_2-LA FAM',
-         '16_2-LA FAM',
+         '10_2-LA FAM', # tachycardia
+         '16_2-LA FAM', # tachycardia
          '40_3-la',
          '60_2-LA_ACTIVATION',
          '89_1-LAFAM SNS',
