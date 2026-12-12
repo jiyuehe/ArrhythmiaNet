@@ -128,9 +128,10 @@ def electrode_positions_and_activation_color(
     activation_fig = go.Figure()
     voxel_ids = np.flatnonzero(valid_positions)
     voxel_colors = np.full(voxel_ids.size, 'lightgray', dtype=object)
+    point_label = 'Electrode' if suffix == 'electrode' else 'Voxel'
     voxel_text = [
-        f'Electrode {electrode_id}<br>No activation time'
-        for electrode_id in voxel_ids
+        f'{point_label} {point_id}<br>No activation time'
+        for point_id in voxel_ids
     ]
     if valid_activation.any():
         activation_values = activation_times[valid_activation]
@@ -163,13 +164,13 @@ def electrode_positions_and_activation_color(
         activation_ids = np.flatnonzero(valid_activation)
         positions_in_voxels = np.searchsorted(voxel_ids, activation_ids)
         voxel_colors[positions_in_voxels] = marker_colors
-        for position, electrode_id, activation_time in zip(
+        for position, point_id, activation_time in zip(
             positions_in_voxels,
             activation_ids,
             activation_values,
         ):
             voxel_text[position] = (
-                f'Electrode {electrode_id}<br>Activation: '
+                f'{point_label} {point_id}<br>Activation: '
                 f'{activation_time:.2f} ms'
             )
 
@@ -194,7 +195,7 @@ def electrode_positions_and_activation_color(
             [3, 0, 4], [3, 4, 7],
         ])
         has_activation = valid_activation[voxel_ids]
-        for selected, opacity in ((~has_activation, 0.2 if suffix == 'voxel_interpolated' else 1.0),
+        for selected, opacity in ((~has_activation, 0.15 if suffix in ('voxel', 'voxel_interpolated') else 1.0),
                                   (has_activation, 1.0)):
             selected_ids = voxel_ids[selected]
             if not selected_ids.size:
@@ -216,7 +217,7 @@ def electrode_positions_and_activation_color(
                     facecolor=np.repeat(voxel_colors[selected], cube_triangles.shape[0]),
                     opacity=opacity,
                     flatshading=True,
-                    name='Electrode voxels',
+                    name=f'{point_label} voxels',
                     text=np.repeat(np.asarray(voxel_text)[selected], cube_corners.shape[0]),
                     hovertemplate='%{text}<extra></extra>',
                 )
@@ -273,7 +274,7 @@ def electrode_voxel_mapping(electrode_id_on_voxel, voxel_points, electrode_posit
             k=mesh_faces[:, 2],
             name='Refined mesh',
             color='lightgray',
-            opacity=0.2,
+            opacity=0.15,
             hoverinfo='skip',
         )
     )

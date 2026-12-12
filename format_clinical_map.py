@@ -90,7 +90,7 @@ clinical_file_paths = list(parameters['data_folder_patient'].glob('*_carto_cathe
 clinical_file_paths.sort(key=lambda file: int(file.name.split('_', 1)[0]))
 
 focal_patient_id = [10, 16, 40, 60, 89, 90, 91, 92, 94, 95, 99, 100, 101, 112]
-flutter_patient_id = []#[19, 102, 107, 114]
+flutter_patient_id = [19, 102, 107, 114]
 
 for data_id in range(len(clinical_file_paths)):
     file_path = clinical_file_paths[data_id]
@@ -273,10 +273,12 @@ for data_id in range(len(clinical_file_paths)):
 
     debug_plot = 1
     if debug_plot == 1:
-        # show all electrode voxels in colors according to activation times
+        # show electrode voxels in color and all other voxels in gray
         mapped_electrodes = np.isfinite(voxel2mm_id_of_electrode)
         mapped_voxel_ids = voxel2mm_id_of_electrode[mapped_electrodes].astype(np.int64)
-        modules.clinical_data_plots.electrode_positions_and_activation_color(voxel2mm[mapped_voxel_ids, :], activation_times[mapped_electrodes], file_path, parameters, 'voxel', map_type)
+        activation_times_on_voxels = np.full(n_voxel, np.nan)
+        activation_times_on_voxels[mapped_voxel_ids] = activation_times[mapped_electrodes]
+        modules.clinical_data_plots.electrode_positions_and_activation_color(voxel2mm, activation_times_on_voxels, file_path, parameters, 'voxel', map_type)
 
     # interpolate activation times to all voxels
     # ------------------------------

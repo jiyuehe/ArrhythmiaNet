@@ -118,7 +118,6 @@ if train_predict_flag == 0:
       file_names_test_focal = [
          '10_2-LA FAM', # tachycardia
          '16_2-LA FAM', # tachycardia
-         '40_3-la',
          '60_2-LA_ACTIVATION',
          '89_1-LAFAM SNS',
          '90_1-ablation',
