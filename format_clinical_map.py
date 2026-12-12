@@ -89,7 +89,7 @@ clinical_file_paths = list(parameters['data_folder_patient'].glob('*_carto_cathe
 # sort file names according to the patient id in front of the first '_'
 clinical_file_paths.sort(key=lambda file: int(file.name.split('_', 1)[0]))
 
-focal_patient_id = [10, 16, 40, 60, 89, 90, 91, 92, 94, 95, 99, 100, 101, 112]
+focal_patient_id = [10, 16, 60, 89, 90, 91, 92, 94, 95, 99, 100, 101, 112]
 flutter_patient_id = [19, 102, 107, 114]
 
 for data_id in range(len(clinical_file_paths)):
