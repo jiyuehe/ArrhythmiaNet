@@ -113,7 +113,7 @@ if train_predict_flag == 0:
       if N < len(file_names_test):
          indices = np.linspace(0, len(file_names_test) - 1, N, dtype=int) # uniformly sample N files
          file_names_test = file_names_test[indices]
-      prediction_groups = [(arrhythmia_flag, file_names_test)]
+      prediction_groups = [('simulation', arrhythmia_flag, file_names_test)]
    elif testing_data_flag == 1: # clinical
       file_names_test_sinus_rhythm = [
          '60_2-LA_ACTIVATION', # sinus rhythm
@@ -144,12 +144,14 @@ if train_predict_flag == 0:
          '114_1-LA fam afl 250_pre abl',
       ]
 
-      # Keep the arrhythmia type with each file so both clinical groups are tested.
-      file_names_test = (
-         [(name + '_clinical_data.npz', 0) for name in file_names_test_sinus_rhythm]
-         + [(name + '_clinical_data.npz', 0) for name in file_names_test_focal]
-         + [(name + '_clinical_data.npz', 1) for name in file_names_test_flutter]
-      )
+      prediction_groups = [
+         (label, flag, [name + '_clinical_data.npz' for name in names])
+         for label, flag, names in (
+            ('sinus_rhythm', 0, file_names_test_sinus_rhythm),
+            ('focal', 0, file_names_test_focal),
+            ('flutter', 1, file_names_test_flutter),
+         )
+      ]
 
       if not parameters['data_folder_patient'].is_dir():
          raise FileNotFoundError(
@@ -157,41 +159,46 @@ if train_predict_flag == 0:
             "If running in Docker, mount this host directory into the container (see README.md)."
          )
 
-      segment_counts = []
-      electrode_counts = []
       voxel_counts = []
-      for file_name, _ in file_names_test:
-         name_prefix = file_name[:-len('_clinical_data.npz')]
-         catheter_path = parameters['data_folder_patient'] / f'{name_prefix}_carto_catheter_processed.npz'
-         with np.load(catheter_path, allow_pickle=False) as catheter_data:
-            n_segments = catheter_data['electrode_positions'].shape[0]
-         clinical_path = parameters['data_folder_processed_clinical'] / file_name
-         with np.load(clinical_path, allow_pickle=False) as clinical_data:
-            activation_times = clinical_data['activation_times']
-         mesh_path = parameters['data_folder_mesh'] / f'{name_prefix}_mesh.npz'
-         with np.load(mesh_path, allow_pickle=False) as mesh_data:
-            n_voxels = mesh_data['voxel'].shape[0]
-         n_electrodes = np.count_nonzero(np.isfinite(activation_times) & (activation_times != 0))
-         segment_counts.append(n_segments)
-         electrode_counts.append(n_electrodes)
-         voxel_counts.append(n_voxels)
-         print(f'{file_name}: {n_segments} catheter recording segments, '
-               f'{n_electrodes} good electrodes, {n_voxels} 1 mm voxels')
+      for group_label, _, group_file_names in prediction_groups:
+         print(f'Clinical data statistics: {group_label}')
+         segment_counts = []
+         electrode_counts = []
+         for file_name in group_file_names:
+            name_prefix = file_name[:-len('_clinical_data.npz')]
+            catheter_path = parameters['data_folder_patient'] / f'{name_prefix}_carto_catheter_processed.npz'
+            with np.load(catheter_path, allow_pickle=False) as catheter_data:
+               n_segments = catheter_data['electrode_positions'].shape[0]
+            clinical_path = parameters['data_folder_processed_clinical'] / file_name
+            with np.load(clinical_path, allow_pickle=False) as clinical_data:
+               activation_times = clinical_data['activation_times']
+            mesh_path = parameters['data_folder_mesh'] / f'{name_prefix}_mesh.npz'
+            with np.load(mesh_path, allow_pickle=False) as mesh_data:
+               n_voxels = mesh_data['voxel'].shape[0]
+            n_electrodes = np.count_nonzero(np.isfinite(activation_times) & (activation_times != 0))
+            segment_counts.append(n_segments)
+            electrode_counts.append(n_electrodes)
+            voxel_counts.append(n_voxels)
+            print(f'{file_name}: {n_segments} catheter recording segments, '
+                  f'{n_electrodes} good electrodes, {n_voxels} 1 mm voxels')
 
-      for label, counts in (('Catheter recording segments', segment_counts),
-                            ('Good electrodes', electrode_counts),
-                            ('1 mm voxels', voxel_counts)):
-         if counts:
-            print(f'{label}: {np.mean(counts):.1f} +/- {np.std(counts):.1f} (n={len(counts)}), min {np.min(counts)}, max {np.max(counts)}')
-         else:
-            print(f'{label}: unavailable (n=0)')
+         for label, counts in (('Catheter recording segments', segment_counts),
+                               ('Good electrodes', electrode_counts)):
+            if counts:
+               print(f'{label}: {np.mean(counts):.1f} +/- {np.std(counts):.1f} (n={len(counts)}), min {np.min(counts)}, max {np.max(counts)}')
+            else:
+               print(f'{label}: unavailable (n=0)')
 
-      prediction_groups = [
-         (flag, [name for name, file_flag in file_names_test if file_flag == flag])
-         for flag in (0, 1)
-      ]
+      if voxel_counts:
+         print(f'1 mm voxels (all atria): {np.mean(voxel_counts):.1f} +/- {np.std(voxel_counts):.1f} (n={len(voxel_counts)}), min {np.min(voxel_counts)}, max {np.max(voxel_counts)}')
+      else:
+         print('1 mm voxels (all atria): unavailable (n=0)')
 
-   for prediction_arrhythmia_flag, group_file_names in prediction_groups:
+   for group_label, prediction_arrhythmia_flag, group_file_names in prediction_groups:
+      # if not len(group_file_names):
+      #    print(f'No test files for {group_label}; skipping')
+      #    continue
+      print(f'Prediction and analysis: {group_label} (n={len(group_file_names)})')
       if testing_data_flag == 1:
          # Focal and flutter checkpoints have different output channels.
          if prediction_arrhythmia_flag == 0:
@@ -208,6 +215,9 @@ if train_predict_flag == 0:
 
       model_path = parameters['result_folder'] / 'best_unet_model.pth'
       parameters['model'].load_state_dict(torch.load(model_path, map_location=parameters['device']))
+      if testing_data_flag == 1:
+         parameters['result_folder'] = parameters['result_folder'] / group_label
+         parameters['result_folder'].mkdir(parents=True, exist_ok=True)
 
       predicted_data, truth_data = modules.train_predict.predict(
          parameters, group_file_names, testing_data_flag, prediction_arrhythmia_flag, train_predict_flag
