@@ -115,9 +115,7 @@ if train_predict_flag == 0:
          file_names_test = file_names_test[indices]
       prediction_groups = [(arrhythmia_flag, file_names_test)]
    elif testing_data_flag == 1: # clinical
-      file_names_test_focal = [
-         '10_2-LA FAM', # tachycardia
-         '16_2-LA FAM', # tachycardia
+      file_names_test_sinus_rhythm = [
          '60_2-LA_ACTIVATION', # sinus rhythm
          '89_1-LAFAM SNS', # sinus rhythm
          '90_1-ablation', # sinus rhythm
@@ -129,6 +127,11 @@ if train_predict_flag == 0:
          '99_2-LaFAM_cartofinder_data', # sinus rhythm
          '100_1-LA FAM1', # sinus rhythm
          '101_1-lagood', # sinus rhythm
+      ]
+
+      file_names_test_focal = [
+         '10_2-LA FAM', # tachycardia
+         '16_2-LA FAM', # tachycardia
          '112_6-LA CL 300', # tachycardia
       ]
 
@@ -143,7 +146,8 @@ if train_predict_flag == 0:
 
       # Keep the arrhythmia type with each file so both clinical groups are tested.
       file_names_test = (
-         [(name + '_clinical_data.npz', 0) for name in file_names_test_focal]
+         [(name + '_clinical_data.npz', 0) for name in file_names_test_sinus_rhythm]
+         + [(name + '_clinical_data.npz', 0) for name in file_names_test_focal]
          + [(name + '_clinical_data.npz', 1) for name in file_names_test_flutter]
       )
 
