@@ -202,12 +202,12 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
                     all_electrode_id = np.arange(x_electrode.shape[1])
                     electrode_id_remaining = all_electrode_id.copy()
 
-                    # randomly remove 70% fo the electrodes
-                    electrode_id_to_remove = np.random.choice(x_electrode.shape[1], size=int(0.7 * x_electrode.shape[1]), replace=False)
+                    # randomly remove 60% fo the electrodes
+                    electrode_id_to_remove = np.random.choice(x_electrode.shape[1], size=int(0.6 * x_electrode.shape[1]), replace=False)
                     electrode_id_remaining = np.setdiff1d(electrode_id_remaining, electrode_id_to_remove)
 
                     # number of clusters to remove
-                    n_clusters = np.random.randint(5, 15)
+                    n_clusters = np.random.randint(5, 10)
 
                     # select some elements in electrode_id_remaining as the cluster centers to remove
                     cluster_centers = np.random.choice(electrode_id_remaining, size=n_clusters, replace=False)
