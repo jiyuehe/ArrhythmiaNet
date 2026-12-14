@@ -153,17 +153,10 @@ if train_predict_flag == 0:
          )
       ]
 
-      if not parameters['data_folder_patient'].is_dir():
-         raise FileNotFoundError(
-            f"Clinical catheter directory is unavailable: {parameters['data_folder_patient']}. "
-            "If running in Docker, mount this host directory into the container (see README.md)."
-         )
-
+      segment_counts = []
+      electrode_counts = []
       voxel_counts = []
-      for group_label, _, group_file_names in prediction_groups:
-         print(f'Clinical data statistics: {group_label}')
-         segment_counts = []
-         electrode_counts = []
+      for _, _, group_file_names in prediction_groups:
          for file_name in group_file_names:
             name_prefix = file_name[:-len('_clinical_data.npz')]
             catheter_path = parameters['data_folder_patient'] / f'{name_prefix}_carto_catheter_processed.npz'
@@ -179,28 +172,16 @@ if train_predict_flag == 0:
             segment_counts.append(n_segments)
             electrode_counts.append(n_electrodes)
             voxel_counts.append(n_voxels)
-            print(f'{file_name}: {n_segments} catheter recording segments, '
-                  f'{n_electrodes} good electrodes, {n_voxels} 1 mm voxels')
 
-         for label, counts in (('Catheter recording segments', segment_counts),
-                               ('Good electrodes', electrode_counts)):
-            if counts:
-               print(f'{label}: {np.mean(counts):.1f} +/- {np.std(counts):.1f} (n={len(counts)}), min {np.min(counts)}, max {np.max(counts)}')
-            else:
-               print(f'{label}: unavailable (n=0)')
-
-      if voxel_counts:
-         print(f'1 mm voxels (all atria): {np.mean(voxel_counts):.1f} +/- {np.std(voxel_counts):.1f} (n={len(voxel_counts)}), min {np.min(voxel_counts)}, max {np.max(voxel_counts)}')
-      else:
-         print('1 mm voxels (all atria): unavailable (n=0)')
+      for label, counts in (('Catheter recording segments', segment_counts),
+                            ('Good electrodes', electrode_counts),
+                            ('1 mm voxels', voxel_counts)):
+         print(f'{label} (all rhythms): {np.mean(counts):.1f} +/- {np.std(counts):.1f} (n={len(counts)}), range {np.min(counts)}-{np.max(counts)}')
 
    for group_label, prediction_arrhythmia_flag, group_file_names in prediction_groups:
-      # if not len(group_file_names):
-      #    print(f'No test files for {group_label}; skipping')
-      #    continue
       print(f'Prediction and analysis: {group_label} (n={len(group_file_names)})')
       if testing_data_flag == 1:
-         # Focal and flutter checkpoints have different output channels.
+         # focal and flutter checkpoints have different output channels.
          if prediction_arrhythmia_flag == 0:
             parameters['result_folder'] = Path(script_dir) / 'result' / 'focal'
             parameters['model'] = modules.unet_minkowski.MinkowskiUNet(
