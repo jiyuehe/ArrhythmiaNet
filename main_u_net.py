@@ -116,30 +116,44 @@ if train_predict_flag == 0:
       prediction_groups = [('simulation', arrhythmia_flag, file_names_test)]
    elif testing_data_flag == 1: # clinical
       file_names_test_sinus_rhythm = [
-         '60_2-LA_ACTIVATION', # sinus rhythm
-         '89_1-LAFAM SNS', # sinus rhythm
-         '90_1-ablation', # sinus rhythm
-         '91_2-LA sinus voltage baseline', # sinus rhythm
-         '91_2-LA sinus with ablation lesions', # sinus rhythm
-         '92_1-la volt', # sinus rhythm
-         '94_1-1-ReLA voltage_sinus', # sinus rhythm
-         '95_1-SINUS CARTO FINDER', # sinus rhythm
-         '99_2-LaFAM_cartofinder_data', # sinus rhythm
-         '100_1-LA FAM1', # sinus rhythm
-         '101_1-lagood', # sinus rhythm
+         '60_2-LA_ACTIVATION',
+         '89_1-LAFAM SNS',
+         '91_2-LA sinus voltage baseline',
+         '91_2-LA sinus with ablation lesions',
+         '92_1-la volt',
+         '94_1-1-ReLA voltage_sinus',
+         '95_1-SINUS CARTO FINDER', 
+         '99_2-LaFAM_cartofinder_data',
+         '100_1-LA FAM1',
+         '101_1-lagood',
       ]
 
       file_names_test_focal = [
-         '10_2-LA FAM', # tachycardia
-         '16_2-LA FAM', # tachycardia
-         '112_6-LA CL 300', # tachycardia
+         '10_2-LA FAM',
+         '16_2-LA FAM',
+         '83_2-1-ReLA',
+         '111_6_LA', 
+         '112_6-LA CL 300',
       ]
 
       file_names_test_flutter = [
-         # '19_1-x',
-         # '102_2-1-1-ReLA FAM AT',
+         '19_1-x',
+         '23_4-1-la voltage',
+         '23_4-Map',
+         '26_2-1-la2',
+         '26_2-la',
+         '49_2-1-ReLA',
+         '49_2-LA',
+         '54_2-1-1-ReLA 212',
+         '54_2-1-ReLA 275',
+         '54_2-LA 220',
+         '81_1-LA_d',
+         '102_2-1-1-ReLA FAM AT',
          '102_2-LA FAM AFL1edit',
+         '104_2-LA fam',
+         '105_3-LA FAM',
          '107_3-LA CL 270',
+         '110_1-LA FAM',
          '114_1-LA fam afl 250',
          '114_1-LA fam afl 250_pre abl',
       ]
