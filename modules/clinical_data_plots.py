@@ -45,7 +45,6 @@ def electrogram_and_activation(activation_times, electrogram, n_time, electrogra
         rows=len(selected_ids),
         cols=1,
         shared_xaxes=True,
-        subplot_titles=[f'Electrode {electrode_id}' for electrode_id in selected_ids],
         vertical_spacing=0.08,
     )
     time = np.arange(n_time)
@@ -56,7 +55,7 @@ def electrogram_and_activation(activation_times, electrogram, n_time, electrogra
                 x=time,
                 y=electrogram[electrode_id],
                 name='Original',
-                line={'color': 'royalblue'},
+                line={'color': 'royalblue', 'width': 8},
                 legendgroup='original',
                 showlegend=row == 0,
             ),
@@ -68,38 +67,30 @@ def electrogram_and_activation(activation_times, electrogram, n_time, electrogra
                 x=time,
                 y=electrogram_qrs_subtracted[electrode_id],
                 name='QRS subtracted',
-                line={'color': 'darkorange'},
+                line={'color': 'darkorange', 'width': 8},
                 legendgroup='qrs_subtracted',
                 showlegend=row == 0,
             ),
             row=row + 1,
             col=1,
         )
-        if np.isfinite(activation_time):
-            electrogram_fig.add_vline(
-                x=activation_time,
-                line={'color': 'red', 'dash': 'dash', 'width': 1},
-                row=row + 1,
-                col=1,
-            )
-        electrogram_fig.update_yaxes(title_text='Amplitude', row=row + 1, col=1)
 
-    electrogram_fig.add_trace(
-        go.Scatter(
-            x=[None],
-            y=[None],
-            mode='lines',
-            name='Activation',
-            line={'color': 'red', 'dash': 'dash', 'width': 1},
-        ),
-        row=1,
-        col=1,
+        # add a vertical line at the activation time
+        # if np.isfinite(activation_time):
+        #     electrogram_fig.add_vline(
+        #         x=activation_time,
+        #         line={'color': 'red', 'dash': 'dash', 'width': 1},
+        #         row=row + 1,
+        #         col=1,
+        #     )
+    electrogram_fig.update_xaxes(
+        showgrid=False,
+        zeroline=False,
+        showticklabels=False,
     )
-    electrogram_fig.update_xaxes(title_text='Time (ms)', row=len(selected_ids), col=1)
-    electrogram_fig.update_xaxes(showgrid=True)
-    electrogram_fig.update_yaxes(showgrid=True)
+    electrogram_fig.update_yaxes(showgrid=False, zeroline=False, showticklabels=False)
     electrogram_fig.update_layout(
-        title=file_path.name,
+        showlegend=False,
         height=300 * len(selected_ids),
         template='plotly_white',
     )
@@ -113,6 +104,7 @@ def electrogram_and_activation(activation_times, electrogram, n_time, electrogra
         width=1200,
         height=300 * len(selected_ids),
     )
+    common.crop_image(parameters['processed_clinical_data'] / f'{figure_stem}_electrograms.png')
 
 def electrode_positions_and_activation_color(
     electrode_positions,
