@@ -31,13 +31,10 @@ Run codes
 python3 ArrhythmiaNet/main_u_net.py
 ```
 
-### Training data in RAM
-
-`parameters['simulation_cache_gib']` in `main_u_net.py` limits the CPU memory used for cached arrays. The default is 64 GiB. The current flutter training and validation splits use about 54 GiB. Allow extra memory for batches and the rest of the system. Set the limit to `0` to disable caching.
-
-The first epoch caches the windowed electrograms, targets and coordinates as each simulation is read. At the end of that epoch, the log reports the number of cached simulations and their size. Samples that exceed the limit are read from disk as needed. The cache is released when training ends.
-
-Training draws three new electrode masks per simulation on every pass and applies them on the model device. Validation uses the full recording. Prediction bypasses the cache.
+If docker is running, open a new Terminal, command line to kill all docker containers:  
+```bash
+docker stop $(docker ps -q)  
+```
 
 To exit docker, command line
 ```bash
@@ -105,8 +102,3 @@ Misc notes
 The minkowski engine docker container is Ubuntu 18.  
 
 3D data dimensions (t, depth, height, width).  
-
-If docker is running, open a new Terminal, command line to kill all docker containers:  
-```bash
-docker stop $(docker ps -q)  
-```
