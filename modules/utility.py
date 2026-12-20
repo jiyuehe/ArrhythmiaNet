@@ -19,6 +19,7 @@ import sys
 import matplotlib.pyplot as plt
 
 from pathlib import Path
+from typing import NamedTuple
 COMMON_DIR = Path('/home/j/Documents/box/codes/common')
 sys.path.insert(0, str(COMMON_DIR))
 import common
@@ -184,177 +185,192 @@ def sample_training_electrodes(node, available, arrhythmia_flag):
             keep[excess] = False
     return keep
 
-def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, parameters, data_type, arrhythmia_flag, train_predict_flag):
-    data_folder_simulation = parameters['data_folder_simulation'] 
-    data_folder_processed_clinical = parameters['data_folder_processed_clinical']
-    data_folder_mesh = parameters['data_folder_mesh']
+class PreparedSample(NamedTuple):
+    node: np.ndarray
+    signals: np.ndarray  # (nodes, time), normalized, before electrode masking
+    target: np.ndarray   # (nodes, output channels)
+    available: np.ndarray
 
-    N_different_electrode_distributions = 3 # number of different electrode distributions to generate for each simulation during training
 
-    x_temp = [] # input. electrograms of all voxels
-    nodes_temp = [] # input. xyz coordinates of the x_temp
-    y_temp = [] # target
+class SimulationCache:
+    """CPU arrays for one training run. Keep the first samples that fit the RAM budget."""
+
+    def __init__(self, max_gib):
+        self.max_bytes = int(max_gib * 1024**3)
+        self.used_bytes = 0
+        self.samples = {}
+
+    def get(self, file_name, name_prefix, parameters, arrhythmia_flag):
+        if file_name in self.samples:
+            return self.samples[file_name]
+
+        sample = _prepare_sample(file_name, name_prefix, parameters, 0, arrhythmia_flag)
+        size = sum(array.nbytes for array in sample)
+        if self.used_bytes + size <= self.max_bytes:
+            self.samples[file_name] = sample
+            self.used_bytes += size
+        return sample
+
+
+def _prepare_sample(file_name, name_prefix, parameters, data_type, arrhythmia_flag):
+    """Load and window a recording once, without drawing any random masks."""
+    mesh_path = parameters['data_folder_mesh'] / (name_prefix + '_mesh.npz')
+    with np.load(mesh_path, allow_pickle=False) as mesh:
+        voxel2mm = mesh['voxel2mm_1mm_spacing']
+        voxel_ids = mesh['voxel_id_of_voxel2mm']
+    node = voxel2mm - np.round(voxel2mm.mean(axis=0)).astype(int)
+
+    if data_type == 0:  # simulation
+        folder = parameters['data_folder_simulation']
+        with np.load(folder / file_name, allow_pickle=False) as simulation:
+            activation_times = simulation['lat_voxel'][voxel_ids].astype(np.float32)
+
+        egm_file = file_name.replace('_simulation_results_', '_electrogram_results_')
+        time_slice = slice(parameters['t_start'], parameters['t_end'], parameters['time_step'])
+        with np.load(folder / egm_file, allow_pickle=False) as electrograms:
+            x = electrograms['electrogram_unipolar'][time_slice, :]
+    else:  # clinical
+        path = parameters['data_folder_processed_clinical'] / (name_prefix + '_clinical_data.npz')
+        clinical = load_npz_with_numpy2_pickle_compatibility(path, allow_pickle=True)
+        activation_times = clinical['activation_time_interpolated']
+        egm = clinical['electrogram_qrs_subtracted'].T
+        mapped_ids = np.asarray(clinical['voxel2mm_id_of_electrode'])
+        mapped = np.isfinite(mapped_ids)
+        x = np.zeros((egm.shape[0], len(node)))
+        x[:, mapped_ids[mapped].astype(np.int64)] = egm[:, mapped]
+
+    normalized = normalize_to_unit_interval(activation_times)
+    if arrhythmia_flag == 0:  # focal
+        target = normalized[:, None]
+    else:  # flutter
+        phase = 2 * np.pi * normalized
+        missing = ~np.isfinite(activation_times)
+        target = np.stack((np.sin(phase), np.cos(phase), missing), axis=1)
+        target[missing, :2] = np.nan
+
+    # Retain the central 50 ms and a 25 ms cosine taper on each side.
+    distance = np.abs(np.arange(x.shape[0])[:, None] - activation_times[None, :])
+    taper_fraction = np.clip((distance - 25) / 25, 0, 1)
+    window = 0.5 * (1 + np.cos(np.pi * taper_fraction))
+    window[:, ~np.isfinite(activation_times)] = 0
+    signals = normalize_to_unit_interval(x * window)
+    available = np.any(signals > 0, axis=0)
+    return PreparedSample(node, np.ascontiguousarray(signals.T), target, available)
+
+
+def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, parameters, data_type,
+                          arrhythmia_flag, train_predict_flag, simulation_cache=None):
+    device = parameters['device']
+    augment = data_type == 0 and train_predict_flag == 1
+    n_variants = 3 if augment else 1
+    samples = []
     for i in range(start_idx, end_idx):
-        # load electrode coordinates
-        # ------------------------------
-        mesh_file_name = name_prefixes[i] + '_mesh.npz'
-        with np.load(data_folder_mesh / mesh_file_name, allow_pickle=False) as mesh_data:
-            voxel2mm = mesh_data['voxel2mm_1mm_spacing']
-            voxel_id_of_voxel2mm = mesh_data['voxel_id_of_voxel2mm']
+        if data_type == 0 and simulation_cache is not None:
+            sample = simulation_cache.get(file_names[i], name_prefixes[i], parameters, arrhythmia_flag)
+        else:
+            sample = _prepare_sample(file_names[i], name_prefixes[i], parameters, data_type, arrhythmia_flag)
+        samples.append(sample)
 
-        node = voxel2mm - np.round(voxel2mm.mean(axis=0)).astype(int) # center the coordinates at the origin and convert to integers. shape (n_nodes, 3)
-        n_nodes = node.shape[0]
+    # Each simulation can have a different node count. Keep all its variants
+    # together and give each one its own sparse batch index.
+    n_rows = sum(len(sample.node) for sample in samples) * n_variants
+    coords = np.empty((n_rows, 4), dtype=np.int32)
+    if augment:
+        source_rows = np.empty(n_rows, dtype=np.int64)
+        keep = np.empty(n_rows, dtype=bool)
 
-        # load target data
-        # ------------------------------
-        if data_type == 0: # simulation
-            with np.load(data_folder_simulation / file_names[i], allow_pickle=False) as simulation_results:
-                lat_voxel = simulation_results['lat_voxel'].astype(np.float32) # shape (n_nodes,). nan values indicate missing activation times
-            activation_times = lat_voxel[voxel_id_of_voxel2mm]
-        elif data_type == 1: # clinical
-            clinical_data_file_name = name_prefixes[i] + '_clinical_data.npz'
-            clinical_data = load_npz_with_numpy2_pickle_compatibility(data_folder_processed_clinical / clinical_data_file_name, allow_pickle=True)
-            activation_times = clinical_data['activation_time_interpolated'] # shape (n_nodes,). nan values indicate missing activation times
-        
-        activation_times_normalized = normalize_to_unit_interval(activation_times)
-
-        if arrhythmia_flag == 0: # focal
-            y = activation_times_normalized
-        elif arrhythmia_flag == 1: # flutter
-            phase = 2 * np.pi * activation_times_normalized
-            y1 = np.sin(phase)
-            y2 = np.cos(phase)
-
-            no_value_mask = ~np.isfinite(activation_times)
-            y1 = np.where(no_value_mask, np.nan, y1)
-            y2 = np.where(no_value_mask, np.nan, y2)
-
-            y3 = no_value_mask.astype(np.float32)
-
-            y = np.stack((y1, y2, y3), axis=1)
-
-        # load electrograms
-        # ------------------------------
-        if data_type == 0: # simulation
-            file_names_electrogram_results = data_folder_simulation / file_names[i].replace('_simulation_results_', '_electrogram_results_')
-            with np.load(file_names_electrogram_results, allow_pickle=False) as electrogram_results:
-                # load electrogram
-                x_electrode = electrogram_results['electrogram_unipolar'][parameters['t_start']:parameters['t_end']:parameters['time_step'], :] # shape (t, n_electrode)
-            x = x_electrode
-        elif data_type == 1: # clinical
-            # load electrogram
-            egm = clinical_data['electrogram_qrs_subtracted'] # shape (n_electrode, t)
-            x_electrode = egm.T # shape (t, n_electrode)
-
-            voxel2mm_id_of_electrode = np.asarray(clinical_data['voxel2mm_id_of_electrode'])
-
-            # electrograms on all nodes
-            x = np.zeros((x_electrode.shape[0], n_nodes))
-            mapped_electrodes = np.isfinite(voxel2mm_id_of_electrode)
-            mapped_voxel_ids = voxel2mm_id_of_electrode[mapped_electrodes].astype(np.int64)
-            x[:, mapped_voxel_ids] = x_electrode[:, mapped_electrodes]
-
-        # apply a window to preserve only a single activation: retain a 50 ms window centered on the activation, with a 25 ms cosine taper on each side
-        n_time = x.shape[0]
-        distance_from_activation = np.abs(np.arange(n_time)[:, None] - activation_times[None, :])
-        taper_fraction = np.clip((distance_from_activation - 25) / 25, 0, 1)
-        window = 0.5 * (1 + np.cos(np.pi * taper_fraction))
-        window[:, ~np.isfinite(activation_times)] = 0
-        # Each electrode is normalized independently, so all masks can share this result.
-        signals = normalize_to_unit_interval(x * window)
-
-        augment = data_type == 0 and train_predict_flag == 1
-        if augment:
-            available = np.any(signals > 0, axis=0)
-        for _ in range(N_different_electrode_distributions if augment else 1):
-            x = signals
+    offset = 0
+    for i, sample in enumerate(samples):
+        n_nodes = len(sample.node)
+        for variant in range(n_variants):
+            start = offset * n_variants + variant * n_nodes
+            rows = slice(start, start + n_nodes)
+            coords[rows, 0] = i * n_variants + variant
+            coords[rows, 1:] = sample.node
             if augment:
-                keep = sample_training_electrodes(node, available, arrhythmia_flag)
-                x = signals.copy()
-                x[:, ~keep] = 0
+                source_rows[rows] = np.arange(offset, offset + n_nodes)
+                keep[rows] = sample_training_electrodes(sample.node, sample.available, arrhythmia_flag)
 
-                debug_plot = 0
-                if debug_plot == 1:
-                    electrodes = node[keep]
-                    import plotly.graph_objects as go
-
-                    elev, azim = 70, -70
-                    elev_rad, azim_rad = np.deg2rad([elev, azim])
-                    camera_eye = dict(
-                        x=2 * np.cos(elev_rad) * np.cos(azim_rad),
-                        y=2 * np.cos(elev_rad) * np.sin(azim_rad),
-                        z=2 * np.sin(elev_rad),
-                    )
-                    fig = go.Figure(data=[
-                        go.Scatter3d(
-                            x=node[:, 0],
-                            y=node[:, 1],
-                            z=node[:, 2],
-                            mode='markers',
-                            marker=dict(size=1, color='gray'),
-                        ),
-                        go.Scatter3d(
-                            x=electrodes[:, 0],
-                            y=electrodes[:, 1],
-                            z=electrodes[:, 2],
-                            mode='markers',
-                            marker=dict(size=3, color='blue'),
-                        ),
-                    ])
-                    fig.update_layout(
-                        scene=dict(
-                            xaxis=dict(visible=False),
-                            yaxis=dict(visible=False),
-                            zaxis=dict(visible=False),
-                            aspectmode='data',
-                            dragmode='orbit',
-                            camera=dict(eye=camera_eye),
-                        ),
-                        showlegend=False,
-                    )
-
-                    figure_name = file_names[i].replace('_simulation_results_', '_electrodes_')
-                    figure_path = parameters['result_folder'] / f'{figure_name}'
-                    fig.write_html(str(figure_path.with_suffix('.html')))
-                    fig.write_image(str(figure_path.with_suffix('.png')), scale=2)
-                    common.crop_image(str(figure_path.with_suffix('.png')))
-
-            # plot some of the electrograms for debugging
             debug_plot = 0
-            if debug_plot == 1:
-                ids = np.random.choice(x_electrode.shape[1], size=5, replace=False)
-                plt.figure(figsize=(10, 6))
-                for i in range(len(ids)):
-                    plt.plot(x[:, ids[i]] + i*2, label=f'Node {ids[i]}')
-                plt.title(f'electrograms as training inputs')
-                plt.xlabel('Time (ms)')
-                plt.ylabel('Normalized Amplitude')
-                plt.legend()
-                figure_path = parameters['result_folder'] / f'electrograms.png'
-                plt.savefig(figure_path)
-                plt.close()
-        
-            b = len(x_temp) # each electrode distribution is a separate sparse-tensor batch item
-            batch_indices = torch.full((n_nodes, 1), b, dtype=torch.int32)
-            nodes_temp.append(torch.cat([batch_indices, torch.from_numpy(node).int()], dim=1)) # repeatedly stack the same node coordinates for each electrode distribution, since the nodes are the same for all electrode distributions
-            x_temp.append(x)
-            y_temp.append(y) # repeatly stack y for each electrode distribution, since the target is the same for all electrode distributions
+            if debug_plot:
+                x = sample.signals.T.copy()
+                if augment:
+                    x[:, ~keep[rows]] = 0
+                    _plot_electrodes(sample.node, keep[rows], file_names[start_idx + i], parameters)
+                _plot_signals(x, parameters)
+        offset += n_nodes
 
-    nodes_batch = torch.cat(nodes_temp, dim=0).to(parameters['device'])  # (batch * n_nodes, 4) = [batch_indices | x | y | z]
+    # Transfer each full recording only once. Expand and mask on the device,
+    # leaving the CPU cache intact even when training on CPU.
+    features = torch.cat([torch.from_numpy(s.signals) for s in samples]).to(device)
+    targets = torch.cat([torch.from_numpy(s.target) for s in samples]).to(device)
+    if augment:
+        indices = torch.from_numpy(source_rows).to(device)
+        features = features.index_select(0, indices)
+        features.masked_fill_(~torch.from_numpy(keep).to(device)[:, None], 0)
+        targets = targets.index_select(0, indices)
 
-    # build feats_batch: (batch * n_nodes, t)
-    feats_list = [torch.from_numpy(x).float().T for x in x_temp]  # each: (n_nodes, t)
-    feats_batch = torch.cat(feats_list, dim=0).to(parameters['device'])
+    coordinates = torch.from_numpy(coords).to(device)
+    inputs = ME.SparseTensor(features=features, coordinates=coordinates, device=device)
+    labels = ME.SparseTensor(features=targets, coordinates=coordinates, device=device)
+    return inputs, labels
 
-    # build targets_batch: (batch * n_nodes, n_output_channels)
-    targets_list = [
-        torch.from_numpy(y).float() if y.ndim == 2 else torch.from_numpy(y).float().reshape(-1, 1)
-        for y in y_temp
-    ]
-    targets_batch = torch.cat(targets_list, dim=0).to(parameters['device'])
 
-    # create MinkowskiEngine sparse tensor
-    neural_network_input = ME.SparseTensor(features=feats_batch, coordinates=nodes_batch, device=parameters['device'])
-    neural_network_target = ME.SparseTensor(features=targets_batch, coordinates=nodes_batch, device=parameters['device'])
+def _plot_electrodes(node, keep, file_name, parameters):
+    electrodes = node[keep]
+    import plotly.graph_objects as go
 
-    return neural_network_input, neural_network_target
+    elev, azim = 70, -70
+    elev_rad, azim_rad = np.deg2rad([elev, azim])
+    camera_eye = dict(
+        x=2 * np.cos(elev_rad) * np.cos(azim_rad),
+        y=2 * np.cos(elev_rad) * np.sin(azim_rad),
+        z=2 * np.sin(elev_rad),
+    )
+    fig = go.Figure(data=[
+        go.Scatter3d(
+            x=node[:, 0],
+            y=node[:, 1],
+            z=node[:, 2],
+            mode='markers',
+            marker=dict(size=1, color='gray'),
+        ),
+        go.Scatter3d(
+            x=electrodes[:, 0],
+            y=electrodes[:, 1],
+            z=electrodes[:, 2],
+            mode='markers',
+            marker=dict(size=3, color='blue'),
+        ),
+    ])
+    fig.update_layout(
+        scene=dict(
+            xaxis=dict(visible=False),
+            yaxis=dict(visible=False),
+            zaxis=dict(visible=False),
+            aspectmode='data',
+            dragmode='orbit',
+            camera=dict(eye=camera_eye),
+        ),
+        showlegend=False,
+    )
+
+    figure_name = file_name.replace('_simulation_results_', '_electrodes_')
+    figure_path = parameters['result_folder'] / f'{figure_name}'
+    fig.write_html(str(figure_path.with_suffix('.html')))
+    fig.write_image(str(figure_path.with_suffix('.png')), scale=2)
+    common.crop_image(str(figure_path.with_suffix('.png')))
+
+
+def _plot_signals(x, parameters):
+    ids = np.random.choice(x.shape[1], size=5, replace=False)
+    plt.figure(figsize=(10, 6))
+    for i in range(len(ids)):
+        plt.plot(x[:, ids[i]] + i*2, label=f'Node {ids[i]}')
+    plt.title(f'electrograms as training inputs')
+    plt.xlabel('Time (ms)')
+    plt.ylabel('Normalized Amplitude')
+    plt.legend()
+    figure_path = parameters['result_folder'] / f'electrograms.png'
+    plt.savefig(figure_path)
+    plt.close()

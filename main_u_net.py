@@ -26,13 +26,14 @@ torch.cuda.empty_cache() # release unused cached CUDA memory
 
 #%%
 # settings
-train_predict_flag = 0 # 1: train; 0: predict
+train_predict_flag = 1 # 1: train; 0: predict
 testing_data_flag = 1 # 0: simulation data; 1: clinical data
 arrhythmia_flag = 1 # 0: focal; 1: flutter
-continue_training_flag = 1 # 0: train from scratch; 1: load best_unet_model.pth and continue training
+continue_training_flag = 0 # 0: train from scratch; 1: load best_unet_model.pth and continue training
 
 parameters = {}
 parameters['batch_size'] = 10 # number of training samples. 1 sample is an electrograms-activation_maps pairs of 1 simulation on 1 geometry
+parameters['simulation_cache_gib'] = 64  # RAM limit for training and validation samples. Set to 0 to disable.
 parameters['learning_rate'] = 1e-4 # too small or too big are both bad
 parameters['epochs'] = 50 # maximum training epochs. may stop earlier with early stopping
 parameters['early_stopping_patience'] = 10 # stop training if no improvement for this many epochs

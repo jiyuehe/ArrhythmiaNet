@@ -66,6 +66,10 @@ def train_model(parameters, arrhythmia_flag, train_predict_flag):
     n_train_batches = (n_train_samples + parameters['batch_size'] - 1) // parameters['batch_size']
     n_validation_batches = (n_validation_samples + parameters['batch_size'] - 1) // parameters['batch_size']
 
+    # This cache is local to this run and fills as epoch 1 visits each split.
+    cache_gib = parameters.get('simulation_cache_gib', 0)
+    cache = utility.SimulationCache(cache_gib) if cache_gib > 0 else None
+
     # training loop
     best_loss = float('inf')
     epochs_without_improvement = 0
@@ -110,7 +114,10 @@ def train_model(parameters, arrhythmia_flag, train_predict_flag):
             if not memory_reported and device.type == 'cuda':
                 torch.cuda.reset_peak_memory_stats(device)
 
-            neural_network_input, neural_network_target = utility.load_input_and_target(start_idx, end_idx, file_names_train, name_prefixes, parameters, 0, arrhythmia_flag, train_predict_flag)
+            neural_network_input, neural_network_target = utility.load_input_and_target(
+                start_idx, end_idx, file_names_train, name_prefixes, parameters,
+                0, arrhythmia_flag, train_predict_flag, simulation_cache=cache
+            )
 
             if not memory_reported:
                 print_cuda_memory('after first batch is loaded', device)
@@ -166,7 +173,10 @@ def train_model(parameters, arrhythmia_flag, train_predict_flag):
                 start_idx = batch_idx * parameters['batch_size']
                 end_idx = min((batch_idx + 1) * parameters['batch_size'], n_validation_samples)
 
-                neural_network_input, neural_network_target = utility.load_input_and_target(start_idx, end_idx, file_names_validation, name_prefixes, parameters, 0, arrhythmia_flag, 0)
+                neural_network_input, neural_network_target = utility.load_input_and_target(
+                    start_idx, end_idx, file_names_validation, name_prefixes, parameters,
+                    0, arrhythmia_flag, 0, simulation_cache=cache
+                )
                 
                 # forward pass (no gradient tracking)
                 outputs = parameters['model'](neural_network_input)
@@ -190,6 +200,10 @@ def train_model(parameters, arrhythmia_flag, train_predict_flag):
         #     # code block
         # finally:
         #     torch.set_grad_enabled(True) # Cleanup: re-enable gradients
+
+        if epoch == 0 and cache is not None:
+            print(f'  RAM cache holds {len(cache.samples)}/{n_train_samples + n_validation_samples} '
+                  f'simulations ({cache.used_bytes / 1024**3:.2f} GiB of {cache_gib} GiB)')
 
         # average validation loss over all batches
         val_loss /= n_validation_batches
