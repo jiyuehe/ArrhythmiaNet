@@ -26,7 +26,7 @@ torch.cuda.empty_cache() # release unused cached CUDA memory
 
 #%%
 # settings
-train_predict_flag = 1 # 1: train; 0: predict
+train_predict_flag = 0 # 1: train; 0: predict
 testing_data_flag = 1 # 0: simulation data; 1: clinical data
 arrhythmia_flag = 1 # 0: focal; 1: flutter
 continue_training_flag = 1 # 0: train from scratch; 1: load best_unet_model.pth and continue training
@@ -115,28 +115,30 @@ if train_predict_flag == 0:
          file_names_test = file_names_test[indices]
       prediction_groups = [('simulation', arrhythmia_flag, file_names_test)]
    elif testing_data_flag == 1: # clinical
-      file_names_test_sinus_rhythm = [
-         '60_2-LA_ACTIVATION',
-         '89_1-LAFAM SNS',
-         # '91_2-LA sinus voltage baseline',
-         # '91_2-LA sinus with ablation lesions',
-         '92_1-la volt',
-         '94_1-1-ReLA voltage_sinus',
-         '95_1-SINUS CARTO FINDER', 
-         '99_2-LaFAM_cartofinder_data',
-         '100_1-LA FAM1',
-         '101_1-lagood',
-      ]
+      file_names_test_sinus_rhythm = []
+      # file_names_test_sinus_rhythm = [
+      #    '60_2-LA_ACTIVATION',
+      #    '89_1-LAFAM SNS',
+      #    # '91_2-LA sinus voltage baseline',
+      #    # '91_2-LA sinus with ablation lesions',
+      #    '92_1-la volt',
+      #    '94_1-1-ReLA voltage_sinus',
+      #    '95_1-SINUS CARTO FINDER', 
+      #    '99_2-LaFAM_cartofinder_data',
+      #    '100_1-LA FAM1',
+      #    '101_1-lagood',
+      # ]
 
-      file_names_test_focal = [
-         '10_2-LA FAM',
-         '16_2-LA FAM',
-         # '49_2-1-ReLA',
-         # '49_2-LA',
-         '83_2-1-ReLA',
-         '111_6-LA', 
-         '112_6-LA CL 300',
-      ]
+      file_names_test_focal = []
+      # file_names_test_focal = [
+      #    '10_2-LA FAM',
+      #    '16_2-LA FAM',
+      #    # '49_2-1-ReLA',
+      #    # '49_2-LA',
+      #    '83_2-1-ReLA',
+      #    '111_6-LA', 
+      #    '112_6-LA CL 300',
+      # ]
 
       file_names_test_flutter = [
          # '19_1-x',
