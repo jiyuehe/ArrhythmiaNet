@@ -90,7 +90,10 @@ def plot_truth_and_predicted_map(truth_data, predicted_data, file_names_test, pa
             
             color_tpye = 'red-magenta'
 
-        error_mae = np.nanmean(np.abs(data_predicted - data_truth)) # mean absolute error on normalized activation time
+        difference = data_predicted - data_truth
+        if arrhythmia_flag == 1:  # Flutter phase wraps every cycle.
+            difference = (difference + 0.5) % 1.0 - 0.5
+        error_mae = np.nanmean(np.abs(difference))
 
         do_flag = 1
         if do_flag == 1:
