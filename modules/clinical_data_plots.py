@@ -19,6 +19,7 @@ from plotly.subplots import make_subplots
 import numpy as np
 import sys
 from pathlib import Path
+from .utility import ensure_result_folder, match_parent_owner
 
 COMMON_DIR = Path('/home/j/Documents/box/codes/common')
 sys.path.insert(0, str(COMMON_DIR))
@@ -31,6 +32,130 @@ CAMERA_EYE = {
     'y': 2.2 * np.cos(CAMERA_ELEV) * np.sin(CAMERA_AZIM),
     'z': 2.2 * np.sin(CAMERA_ELEV),
 }
+
+_SYNC_CAMERAS = """
+const plot = document.getElementById('{plot_id}');
+const scenes = ['scene', 'scene2', 'scene3'];
+// Plotly can emit an empty camera event before applying the first movement.
+let activeScene;
+for (const name of scenes) {
+    const container = plot._fullLayout[name]._scene.container;
+    const select = () => { activeScene = name; };
+    container.addEventListener('pointerdown', select);
+    container.addEventListener('wheel', select, {capture: true, passive: true});
+}
+
+let frame;
+function syncCamera(update) {
+    const changed = scenes.filter(name => update[name + '.camera']);
+    // Ignore our own synchronized update and unrelated layout changes.
+    if (changed.length > 1 || (!changed.length && Object.keys(update).length)) return;
+    const source = changed[0] || activeScene;
+    if (!source) return;
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(() => {
+        const camera = plot._fullLayout[source]._scene.getCamera();
+        const cameras = {};
+        for (const name of scenes) cameras[name + '.camera'] = camera;
+        Plotly.relayout(plot, cameras);
+    });
+}
+plot.on('plotly_relayouting', syncCamera);
+plot.on('plotly_relayout', syncCamera);
+"""
+
+
+def _voxel_surface(nodes, measured=None):
+    """Return exposed faces, including measured voxels behind translucent ones."""
+    steps = np.concatenate([np.diff(np.unique(axis)) for axis in nodes.T])
+    spacing = steps.min() if steps.size else 1.0
+    # Pad the grid so that neighbours outside the mesh are always empty.
+    grid = np.rint((nodes - nodes.min(axis=0)) / spacing).astype(int) + 1
+    # Draw faces towards a lower layer (empty space, atrium, electrode).
+    layers = np.zeros(grid.max(axis=0) + 2, dtype=np.uint8)
+    layers[tuple(grid.T)] = 1
+    if measured is not None:
+        layers[tuple(grid[measured].T)] = 2
+    levels = layers[tuple(grid.T)]
+
+    faces = []
+    voxel_ids = []
+    axes = np.eye(3, dtype=int)
+    for axis in range(3):
+        for sign in (-1, 1):
+            normal = sign * axes[axis]
+            visible = np.flatnonzero(levels > layers[tuple((grid + normal).T)])
+            # Order the four corners so the triangles face outwards.
+            u = axes[(axis + 1) % 3]
+            v = sign * axes[(axis + 2) % 3]
+            corners = normal + np.array([-u - v, u - v, u + v, -u + v])
+            faces.append(nodes[visible, None, :] + corners * (spacing / 2))
+            voxel_ids.append(visible)
+    return np.concatenate(faces), np.concatenate(voxel_ids)
+
+
+def save_map_comparison(nodes, electrode_times, truth, prediction, map_type, output_path):
+    """Save linked views of electrode measurements, truth and prediction."""
+    fig = make_subplots(
+        rows=1, cols=3, specs=[[{'type': 'scene'} for _ in range(3)]],
+        horizontal_spacing=0.01,
+    )
+    surface = _voxel_surface(nodes)
+    electrode_surface = _voxel_surface(nodes, np.isfinite(electrode_times))
+    color_map = {
+        'focal': common.convert_value_to_red_blue,
+        'flutter': common.convert_value_to_red_magenta,
+    }[map_type]
+    for col, values in enumerate((electrode_times, truth, prediction), start=1):
+        faces, voxel_ids = electrode_surface if col == 1 else surface
+        values = np.asarray(values).ravel()
+        finite = values[np.isfinite(values)]
+        if finite.size:
+            low, high = finite.min(), finite.max()
+            colors = color_map(values, low, high if high > low else low + 1, low - 0.1)
+        else:
+            colors = np.full((values.size, 3), 0.5)
+        face_colors = colors[voxel_ids]
+        missing = np.all(face_colors == 0.5, axis=1)
+        for selected, opacity in ((missing, 0.15), (~missing, 1.0)):
+            if not selected.any():
+                continue
+            vertices = faces[selected].reshape(-1, 3)
+            # Split each square into two triangles of the same color.
+            quads = np.arange(len(vertices)).reshape(-1, 4)
+            triangles = quads[:, [0, 1, 2, 0, 2, 3]].reshape(-1, 3)
+            rgb = np.rint(face_colors[selected] * 255).astype(int)
+            trace = go.Mesh3d(
+                x=vertices[:, 0], y=vertices[:, 1], z=vertices[:, 2],
+                i=triangles[:, 0], j=triangles[:, 1], k=triangles[:, 2],
+                facecolor=np.repeat([f'rgb({r},{g},{b})' for r, g, b in rgb], 2),
+                opacity=opacity, flatshading=True, showscale=False,
+            )
+            if col == 1:
+                if opacity == 1:
+                    trace.customdata = np.repeat(values[voxel_ids[selected]], 4)
+                    trace.hovertemplate = 'Activation: %{customdata:.2f} ms<extra></extra>'
+                else:
+                    trace.hoverinfo = 'skip'
+            fig.add_trace(trace, row=1, col=col)
+
+    lower = surface[0].min(axis=(0, 1))
+    upper = surface[0].max(axis=(0, 1))
+    fig.update_scenes(
+        xaxis=dict(visible=False, range=[lower[0], upper[0]]),
+        yaxis=dict(visible=False, range=[lower[1], upper[1]]),
+        zaxis=dict(visible=False, range=[lower[2], upper[2]]),
+        aspectmode='data', dragmode='orbit', camera=dict(eye=CAMERA_EYE),
+    )
+    fig.update_layout(margin=dict(l=0, r=0, t=0, b=0), showlegend=False)
+    ensure_result_folder(output_path.parent)
+    html_path = output_path.with_suffix('.html')
+    fig.write_html(html_path, post_script=_SYNC_CAMERAS)
+    match_parent_owner(html_path)
+    fig.write_image(output_path, width=1530, height=500, scale=2)
+    common.crop_image(output_path)
+    match_parent_owner(output_path)
+
 
 #%%
 def electrogram_and_activation(activation_times, electrogram, n_time, electrogram_qrs_subtracted, file_path, parameters):

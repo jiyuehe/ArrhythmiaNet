@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import os
 import numpy as np
 import torch
 import sys
@@ -28,6 +29,24 @@ try:
     import MinkowskiEngine as ME
 except ImportError:
     ME = None
+
+
+def match_parent_owner(path):
+    """Keep root-created Docker outputs writable by the bind mount's owner."""
+    if not hasattr(os, 'geteuid') or os.geteuid() != 0:
+        return
+    parent = path.parent.stat()
+    if parent.st_uid != 0 and path.lstat().st_uid == 0:
+        os.chown(path, parent.st_uid, parent.st_gid, follow_symlinks=False)
+
+
+def ensure_result_folder(folder):
+    """Create missing output directories with the same owner as their parent."""
+    if not folder.parent.exists():
+        ensure_result_folder(folder.parent)
+    folder.mkdir(exist_ok=True)
+    match_parent_owner(folder)
+
 
 def load_npz_with_numpy2_pickle_compatibility(file_path, allow_pickle=True):
     # load npz and materialize arrays with NumPy 2.x -> 1.x pickle compatibility

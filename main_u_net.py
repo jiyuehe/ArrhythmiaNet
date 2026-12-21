@@ -26,7 +26,7 @@ torch.cuda.empty_cache() # release unused cached CUDA memory
 
 #%%
 # settings
-train_predict_flag = 1 # 1: train; 0: predict
+train_predict_flag = 0 # 1: train; 0: predict
 testing_data_flag = 1 # 0: simulation data; 1: clinical data
 arrhythmia_flag = 1 # 0: focal; 1: flutter
 continue_training_flag = 1 # 0: train from scratch; 1: load best_unet_model.pth and continue training
@@ -54,7 +54,7 @@ if arrhythmia_flag == 1:
 parameters['data_folder_mesh'] = Path('/home/j/Desktop/ssd/carto3_data/processed')
 parameters['data_folder_patient'] = Path('/home/j/Documents/box/carto3_files/data_npz/good')
 parameters['data_folder_processed_clinical'] = Path('/home/j/Desktop/ssd/git/ArrhythmiaNet/result/processed_clinical_data')
-parameters['result_folder'].mkdir(exist_ok=True)
+modules.utility.ensure_result_folder(parameters['result_folder'])
 
 #%%
 # categorize the data files into training, validation, and test sets
@@ -142,22 +142,22 @@ if train_predict_flag == 0:
       # ]
 
       file_names_test_flutter = [
-         # '19_1-x',
+         '19_1-x',
          '23_4-1-la voltage',
          '23_4-Map',
-         # '26_2-1-la2',
-         # '26_2-la',
+         '26_2-1-la2',
+         '26_2-la',
          '81_1-LA_d',
          '102_2-1-1-ReLA FAM AT',
          '102_2-LA FAM AFL1edit',
          '104_2-LA fam',
          '105_3-LA FAM',
-         # '107_3-LA CL 270',
-         # '109_3-LA FAM',
-         # '110_1-LA FAM',
-         # '113_6-1-Rp-LA_CL 230_EDIT',
-         # '113_6-LA_CL 230',
-         # '113_6-LA_CL 230_EDIT',
+         '107_3-LA CL 270',
+         '109_3-LA FAM',
+         '110_1-LA FAM',
+         '113_6-1-Rp-LA_CL 230_EDIT',
+         '113_6-LA_CL 230',
+         '113_6-LA_CL 230_EDIT',
          '114_1-LA fam afl 250',
          '114_1-LA fam afl 250_pre abl',
       ]
@@ -216,7 +216,7 @@ if train_predict_flag == 0:
       parameters['model'].load_state_dict(torch.load(model_path, map_location=parameters['device']))
       if testing_data_flag == 1:
          parameters['result_folder'] = parameters['result_folder'] / group_label
-         parameters['result_folder'].mkdir(parents=True, exist_ok=True)
+         modules.utility.ensure_result_folder(parameters['result_folder'])
 
       predicted_data, truth_data = modules.train_predict.predict(
          parameters, group_file_names, testing_data_flag, prediction_arrhythmia_flag, train_predict_flag
