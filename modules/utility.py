@@ -281,7 +281,7 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
                           arrhythmia_flag, train_predict_flag, simulation_cache=None):
     device = parameters['device']
     augment = data_type == 0 and train_predict_flag == 1
-    n_variants = 3 if augment else 1
+    n_variants = 5 if augment else 1
     samples = []
     for i in range(start_idx, end_idx):
         if data_type == 0 and simulation_cache is not None:
