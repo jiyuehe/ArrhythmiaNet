@@ -32,7 +32,7 @@ arrhythmia_flag = 1 # 0: focal; 1: flutter
 continue_training_flag = 1 # 0: train from scratch; 1: load best_unet_model.pth and continue training
 
 parameters = {}
-parameters['batch_size'] = 10 # number of training samples. 1 sample is an electrograms-activation_maps pairs of 1 simulation on 1 geometry
+parameters['batch_size'] = 5 # number of training samples. 1 sample is an electrograms-activation_maps pairs of 1 simulation on 1 geometry
 parameters['n_variants'] = 5  # Electrode distributions per simulation for training and validation.
 parameters['checkpoint_candidates'] = 3  # Keep the epochs with the lowest validation losses.
 parameters['final_validation_passes'] = 4  # Each pass adds n_variants fresh masks per simulation.
