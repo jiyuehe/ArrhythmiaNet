@@ -33,6 +33,9 @@ continue_training_flag = 1 # 0: train from scratch; 1: load best_unet_model.pth 
 
 parameters = {}
 parameters['batch_size'] = 10 # number of training samples. 1 sample is an electrograms-activation_maps pairs of 1 simulation on 1 geometry
+parameters['n_variants'] = 5  # Electrode distributions per simulation for training and validation.
+parameters['checkpoint_candidates'] = 3  # Keep the epochs with the lowest validation losses.
+parameters['final_validation_passes'] = 4  # Each pass adds n_variants fresh masks per simulation.
 parameters['simulation_cache_gib'] = 64  # RAM limit for training and validation samples. Set to 0 to disable.
 parameters['learning_rate'] = 1e-4 # too small or too big are both bad
 parameters['epochs'] = 80 # maximum training epochs. may stop earlier with early stopping

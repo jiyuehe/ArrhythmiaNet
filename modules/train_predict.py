@@ -48,7 +48,63 @@ def mse_loss(predictions, targets):
 
     return loss
 
+
+@torch.no_grad()
+def _validation_loss(parameters, arrhythmia_flag, cache, rng, passes=1):
+    """Average validation MSE over fresh masks, keeping each batch at its usual size."""
+    model = parameters['model']
+    model.eval()
+    names = parameters['file_names_validation']
+    prefixes = [name.split('_simulation_results_')[0] for name in names]
+    batch_size = parameters['batch_size']
+    n_batches = (len(names) + batch_size - 1) // batch_size
+    total_loss = 0.0
+    for pass_idx in range(passes):
+        for batch_idx in range(n_batches):
+            step = pass_idx * n_batches + batch_idx + 1
+            print(f'\r\033[K  validation batch {step}/{passes * n_batches}',
+                  end='\n' if batch_idx + 1 == n_batches else '', flush=True)
+            start = batch_idx * batch_size
+            end = min(start + batch_size, len(names))
+            inputs, targets = utility.load_input_and_target(
+                start, end, names, prefixes, parameters, 0, arrhythmia_flag, 0,
+                simulation_cache=cache, validation_rng=rng
+            )
+            total_loss += mse_loss(model(inputs), targets).item()
+            del inputs, targets
+    return total_loss / (passes * n_batches)
+
+
+def _select_checkpoint(parameters, arrhythmia_flag, cache, candidates, seed):
+    """Replay the same new sequence of electrode masks for each shortlisted epoch."""
+    passes = parameters['final_validation_passes']
+    print(f"Final validation of {len(candidates)} checkpoints with "
+          f"{passes * parameters['n_variants']} masks per simulation (seed {seed})")
+    model = parameters['model']
+    winner = None
+    best_score = float('inf')
+    for epoch_loss, epoch, weights in candidates:
+        model.load_state_dict(weights)
+        score = _validation_loss(parameters, arrhythmia_flag, cache, np.random.RandomState(seed), passes)
+        print(f'  Epoch {epoch}: original loss {epoch_loss:.6f}, final loss {score:.6f}')
+        if np.isfinite(score) and score < best_score:
+            best_score = score
+            winner = (epoch, weights)
+
+    if winner is None:
+        raise RuntimeError('No checkpoint had a finite final validation loss.')
+    epoch, weights = winner
+    model.load_state_dict(weights)
+    torch.save(weights, parameters['result_folder'] / 'best_unet_model.pth')
+    print(f'Selected epoch {epoch} with final validation loss {best_score:.6f}')
+
+
 def train_model(parameters, arrhythmia_flag, train_predict_flag):
+    candidate_count = parameters['checkpoint_candidates']
+    if min(candidate_count, parameters['final_validation_passes'], parameters['n_variants']) < 1:
+        raise ValueError('Checkpoint count, validation passes and electrode variants must be positive.')
+    candidates = []
+
     # assign the loss function
     criterion = mse_loss
 
@@ -64,11 +120,15 @@ def train_model(parameters, arrhythmia_flag, train_predict_flag):
     n_train_samples = len(parameters['file_names_train'])
     n_validation_samples = len(parameters['file_names_validation'])
     n_train_batches = (n_train_samples + parameters['batch_size'] - 1) // parameters['batch_size']
-    n_validation_batches = (n_validation_samples + parameters['batch_size'] - 1) // parameters['batch_size']
+    if not n_validation_samples:
+        raise ValueError('Checkpoint selection requires validation simulations.')
 
     # This cache is local to this run and fills as epoch 1 visits each split.
     cache_gib = parameters.get('simulation_cache_gib', 0)
     cache = utility.SimulationCache(cache_gib) if cache_gib > 0 else None
+
+    # Advance this generator across epochs independently of training and the recording cache.
+    validation_rng = np.random.RandomState(np.random.randint(2**31))
 
     # training loop
     best_loss = float('inf')
@@ -150,63 +210,14 @@ def train_model(parameters, arrhythmia_flag, train_predict_flag):
         train_loss /= n_train_batches
         train_loss_history.append(train_loss)
 
-        # validation phase
-        # ------------------------------
-        parameters['model'].eval() # set model to evaluation mode
-        val_loss = 0.0
-        
-        # shuffle validation indices at the start of each epoch
-        perm = np.random.permutation(n_validation_samples)
-        file_names_validation = np.array(parameters['file_names_validation'])[perm]
-        name_prefixes = [file_name.split('_simulation_results_')[0] for file_name in file_names_validation] # extract name prefixes for loading clinical data
-
-        with torch.no_grad(): # disables gradient computation
-        # why disable gradients during validation?
-        # validation does not require gradient calculations since we are not updating model weights.
-            # for each batch in validation data
-            for batch_idx in range(n_validation_batches):
-                if batch_idx != n_validation_batches-1:
-                    print(f'\r\033[K  validation batch {batch_idx+1}/{n_validation_batches}', end='', flush=True)
-                elif batch_idx == n_validation_batches-1:
-                    print(f'\r\033[K  validation batch {batch_idx+1}/{n_validation_batches}', end='\n', flush=True)
-                # load batch data
-                start_idx = batch_idx * parameters['batch_size']
-                end_idx = min((batch_idx + 1) * parameters['batch_size'], n_validation_samples)
-
-                neural_network_input, neural_network_target = utility.load_input_and_target(
-                    start_idx, end_idx, file_names_validation, name_prefixes, parameters,
-                    0, arrhythmia_flag, 0, simulation_cache=cache
-                )
-                
-                # forward pass (no gradient tracking)
-                outputs = parameters['model'](neural_network_input)
-
-                # calculate loss
-                loss = criterion(outputs, neural_network_target)
-                    
-                # accumulate loss
-                val_loss += loss.item()
-                del loss, outputs, neural_network_input, neural_network_target
-
+        val_loss = _validation_loss(parameters, arrhythmia_flag, cache, validation_rng)
         if parameters['device'].type == 'cuda':
             torch.cuda.empty_cache()
-
-        # explanation: 
-        # with torch.no_grad():
-        #     # code block
-        # is equivalent to 
-        # try:
-        #     torch.set_grad_enabled(False) # Setup: disable gradients
-        #     # code block
-        # finally:
-        #     torch.set_grad_enabled(True) # Cleanup: re-enable gradients
 
         if epoch == 0 and cache is not None:
             print(f'  RAM cache holds {len(cache.samples)}/{n_train_samples + n_validation_samples} '
                   f'simulations ({cache.used_bytes / 1024**3:.2f} GiB of {cache_gib} GiB)')
 
-        # average validation loss over all batches
-        val_loss /= n_validation_batches
         val_loss_history.append(val_loss)
 
         # write current epoch losses to file
@@ -215,6 +226,15 @@ def train_model(parameters, arrhythmia_flag, train_predict_flag):
 
         # scheduler will automatically adjust learning rate if no improvement
         scheduler.step(val_loss)
+
+        # Snapshot weights and buffers on the CPU so later optimizer steps cannot change them.
+        if np.isfinite(val_loss) and (len(candidates) < candidate_count or val_loss < candidates[-1][0]):
+            weights = parameters['model'].state_dict()
+            for key, tensor in weights.items():
+                weights[key] = tensor.to(device='cpu', copy=True)
+            candidates.append((val_loss, epoch + 1, weights))
+            candidates.sort(key=lambda candidate: candidate[0])
+            del candidates[candidate_count:]
         
         # early stopping
         if val_loss < best_loss:
@@ -222,7 +242,8 @@ def train_model(parameters, arrhythmia_flag, train_predict_flag):
                 epochs_without_improvement = 0
 
             best_loss = val_loss
-            torch.save(parameters['model'].state_dict(), parameters['result_folder'] / 'best_unet_model.pth') # save best model
+            # Keep a usable provisional checkpoint if training is interrupted.
+            torch.save(candidates[0][2], parameters['result_folder'] / 'best_unet_model.pth')
         elif val_loss >= best_loss:
             epochs_without_improvement += 1
             print(f'  no improvement for {epochs_without_improvement} epoch(s). min val loss: {best_loss*1000:.3f}e-3')
@@ -236,6 +257,13 @@ def train_model(parameters, arrhythmia_flag, train_predict_flag):
         epoch_duration = (epoch_end_time - epoch_start_time) / 60
         print(f"  training/validation Loss: {train_loss*1000:.3f}e-3 / {val_loss*1000:.3f}e-3")
         print(f"  computation time: {epoch_duration:.2f} minutes")
+
+    loss_file.close()
+    if not candidates:
+        raise RuntimeError('No epoch had a finite validation loss.')
+    final_seed = validation_rng.randint(2**31)
+    _select_checkpoint(parameters, arrhythmia_flag, cache, candidates, final_seed)
+
 
 def predict(parameters, file_names_test, testing_data_flag, arrhythmia_flag, train_predict_flag):
     if arrhythmia_flag == 0:

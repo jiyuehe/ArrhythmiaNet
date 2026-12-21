@@ -156,11 +156,11 @@ def normalize_to_unit_interval(values):
 
         return normalized.astype(np.float32)
 
-def sample_training_electrodes(node, available, arrhythmia_flag):
+def sample_training_electrodes(node, available, arrhythmia_flag, rng=np.random):
     n = len(node)
     flutter = arrhythmia_flag == 1
     if flutter:
-        drop_fraction = np.random.uniform(0.60, 0.95) # random electrode removal 60-95%
+        drop_fraction = rng.uniform(0.60, 0.95) # random electrode removal 60-95%
         hole_count_range = (3, 15)
         hole_radius_range = (3, 15) # 6-30 mm
     else:
@@ -169,25 +169,25 @@ def sample_training_electrodes(node, available, arrhythmia_flag):
         hole_radius_range = (4, 7) # 8-14 mm
 
     keep = np.ones(n, dtype=bool)
-    keep[np.random.choice(n, int(drop_fraction * n), replace=False)] = False
+    keep[rng.choice(n, int(drop_fraction * n), replace=False)] = False
     if flutter:
         keep &= available
 
     # Leave holes in the sampled surface. One grid step represents 2 mm.
-    n_holes = np.random.randint(hole_count_range[0], hole_count_range[1] + 1)
+    n_holes = rng.randint(hole_count_range[0], hole_count_range[1] + 1)
     candidates = np.flatnonzero(keep)
-    centers = np.random.choice(candidates, min(n_holes, len(candidates)), replace=False)
+    centers = rng.choice(candidates, min(n_holes, len(candidates)), replace=False)
     for center in centers:
-        radius = np.random.randint(hole_radius_range[0], hole_radius_range[1] + 1)
+        radius = rng.randint(hole_radius_range[0], hole_radius_range[1] + 1)
         distance = np.linalg.norm(node[candidates] - node[center], axis=1)
         keep[candidates[distance <= radius]] = False
 
     # Add a few densely sampled patches.
-    n_patches = np.random.randint(3, 10)
+    n_patches = rng.randint(3, 10)
     candidates = np.flatnonzero(available) if flutter else np.arange(n)
-    centers = np.random.choice(candidates, min(n_patches, len(candidates)), replace=False)
+    centers = rng.choice(candidates, min(n_patches, len(candidates)), replace=False)
     for center in centers:
-        radius = np.random.randint(2, 4)
+        radius = rng.randint(2, 4)
         keep |= np.linalg.norm(node - node[center], axis=1) <= radius
 
     if flutter:
@@ -197,10 +197,10 @@ def sample_training_electrodes(node, available, arrhythmia_flag):
         upper = max(lower, int(0.40 * n))
         count = keep.sum()
         if count < lower:
-            extra = np.random.choice(np.flatnonzero(available & ~keep), lower - count, replace=False)
+            extra = rng.choice(np.flatnonzero(available & ~keep), lower - count, replace=False)
             keep[extra] = True
         elif count > upper:
-            excess = np.random.choice(np.flatnonzero(keep), count - upper, replace=False)
+            excess = rng.choice(np.flatnonzero(keep), count - upper, replace=False)
             keep[excess] = False
     return keep
 
@@ -278,10 +278,11 @@ def _prepare_sample(file_name, name_prefix, parameters, data_type, arrhythmia_fl
 
 
 def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, parameters, data_type,
-                          arrhythmia_flag, train_predict_flag, simulation_cache=None):
+                          arrhythmia_flag, train_predict_flag, simulation_cache=None, validation_rng=None):
     device = parameters['device']
-    augment = data_type == 0 and train_predict_flag == 1
-    n_variants = 5 if augment else 1
+    augment = data_type == 0 and (train_predict_flag == 1 or validation_rng is not None)
+    rng = np.random if validation_rng is None else validation_rng
+    n_variants = parameters['n_variants'] if augment else 1
     samples = []
     for i in range(start_idx, end_idx):
         if data_type == 0 and simulation_cache is not None:
@@ -308,7 +309,7 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
             coords[rows, 1:] = sample.node
             if augment:
                 source_rows[rows] = np.arange(offset, offset + n_nodes)
-                keep[rows] = sample_training_electrodes(sample.node, sample.available, arrhythmia_flag)
+                keep[rows] = sample_training_electrodes(sample.node, sample.available, arrhythmia_flag, rng)
 
             debug_plot = 0
             if debug_plot:
