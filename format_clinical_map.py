@@ -292,6 +292,7 @@ for data_id in range(len(clinical_file_paths)):
     # save the variable
     # ------------------------------
     processed_clinical_data = {}
+    processed_clinical_data['cycle_length'] = clinical_data_processed['cycle_length']  # recording median in ms
     processed_clinical_data['electrode_positions'] = electrode_positions # of electrodes
     processed_clinical_data['activation_times'] = activation_times # of electrodes
     processed_clinical_data['electrogram'] = electrogram # of electrodes

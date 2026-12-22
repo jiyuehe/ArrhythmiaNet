@@ -220,19 +220,71 @@ class SimulationCache:
         self.samples = {}
 
     def get(self, file_name, name_prefix, parameters, arrhythmia_flag):
-        if file_name in self.samples:
-            return self.samples[file_name]
+        key = (file_name, parameters.get('egm_window', 'activation'))
+        if key in self.samples:
+            return self.samples[key]
 
         sample = _prepare_sample(file_name, name_prefix, parameters, 0, arrhythmia_flag)
         size = sum(array.nbytes for array in sample)
         if self.used_bytes + size <= self.max_bytes:
-            self.samples[file_name] = sample
+            self.samples[key] = sample
             self.used_bytes += size
         return sample
 
 
+def _cosine_taper(elapsed_ms):
+    """Stay at one until the taper starts, then fall to zero over 25 ms."""
+    taper_fraction = np.clip(elapsed_ms / 25, 0, 1)
+    return 0.5 * (1 + np.cos(np.pi * taper_fraction))
+
+
+def window_around_activation(x, activation_times):
+    pass
+    # """Keep 25 ms on either side of each activation, then taper both edges."""
+    # distance = np.abs(np.arange(x.shape[0])[:, None] - activation_times[None, :])
+    # window = _cosine_taper(distance - 25)
+    # window[:, ~np.isfinite(activation_times)] = 0
+    # return normalize_to_unit_interval(x * window)
+
+
+def window_by_cycle_length(x, cycle_length_ms, time_step=1):
+    """Keep one cycle from the start of the cropped EGM, then taper all nodes together."""
+    if not np.isfinite(cycle_length_ms) or cycle_length_ms <= 0:
+        raise ValueError('Expected a positive, finite median cycle length in ms')
+    time_ms = np.arange(x.shape[0]) * time_step
+    window = _cosine_taper(time_ms - cycle_length_ms)
+    return normalize_to_unit_interval(x * window[:, None])
+
+
+def _simulation_cycle_length(simulation, file_name, arrhythmia_flag):
+    """Use the median over the full simulation mesh, before electrode sampling."""
+    if 'cycle_length' in simulation.files:
+        return simulation['cycle_length'].item()
+    if 'cycle_length_voxel' not in simulation.files:
+        if arrhythmia_flag == 0:
+            return None  # Single-beat focal simulations use the activation window.
+        raise ValueError(f'Missing cycle length in {file_name}')
+
+    lengths = simulation['cycle_length_voxel']
+    valid = lengths[np.isfinite(lengths) & (lengths > 0)]
+    if not valid.size:
+        raise ValueError(f'No valid cycle lengths in {file_name}')
+    return np.median(valid)
+
+
+def _clinical_cycle_length(clinical, name_prefix, parameters):
+    if 'cycle_length' in clinical:
+        return clinical['cycle_length'].item()
+
+    # Older clinical exports predate the cycle_length field.
+    source = parameters['data_folder_patient'] / (name_prefix + '_carto_catheter_processed.npz')
+    with np.load(source, allow_pickle=False) as catheter:
+        return catheter['cycle_length'].item()
+
+
 def _prepare_sample(file_name, name_prefix, parameters, data_type, arrhythmia_flag):
-    """Load and window a recording once, without drawing any random masks."""
+    window_method = parameters.get('egm_window', 'activation')
+    cycle_length = None
     mesh_path = parameters['data_folder_mesh'] / (name_prefix + '_mesh.npz')
     with np.load(mesh_path, allow_pickle=False) as mesh:
         voxel2mm = mesh['voxel2mm_1mm_spacing']
@@ -243,15 +295,19 @@ def _prepare_sample(file_name, name_prefix, parameters, data_type, arrhythmia_fl
         folder = parameters['data_folder_simulation']
         with np.load(folder / file_name, allow_pickle=False) as simulation:
             activation_times = simulation['lat_voxel'][voxel_ids].astype(np.float32)
+            if window_method == 'cycle_length':
+                cycle_length = _simulation_cycle_length(simulation, file_name, arrhythmia_flag)
 
         egm_file = file_name.replace('_simulation_results_', '_electrogram_results_')
         time_slice = slice(parameters['t_start'], parameters['t_end'], parameters['time_step'])
         with np.load(folder / egm_file, allow_pickle=False) as electrograms:
-            x = electrograms['electrogram_unipolar'][time_slice, :]
+            x = electrograms['electrogram_unipolar'][time_slice, :] # (time, voxels), time is already trimmed to the desired range
     else:  # clinical
         path = parameters['data_folder_processed_clinical'] / (name_prefix + '_clinical_data.npz')
         clinical = load_npz_with_numpy2_pickle_compatibility(path, allow_pickle=True)
         activation_times = clinical['activation_time_interpolated']
+        if window_method == 'cycle_length':
+            cycle_length = _clinical_cycle_length(clinical, name_prefix, parameters)
         egm = clinical['electrogram_qrs_subtracted'].T
         mapped_ids = np.asarray(clinical['voxel2mm_id_of_electrode'])
         mapped = np.isfinite(mapped_ids)
@@ -267,12 +323,12 @@ def _prepare_sample(file_name, name_prefix, parameters, data_type, arrhythmia_fl
         target = np.stack((np.sin(phase), np.cos(phase), missing), axis=1)
         target[missing, :2] = np.nan
 
-    # Retain the central 50 ms and a 25 ms cosine taper on each side.
-    distance = np.abs(np.arange(x.shape[0])[:, None] - activation_times[None, :])
-    taper_fraction = np.clip((distance - 25) / 25, 0, 1)
-    window = 0.5 * (1 + np.cos(np.pi * taper_fraction))
-    window[:, ~np.isfinite(activation_times)] = 0
-    signals = normalize_to_unit_interval(x * window)
+    if cycle_length is None:
+        signals = window_around_activation(x, activation_times)
+    else:
+        time_step = parameters['time_step'] if data_type == 0 else 1
+        signals = window_by_cycle_length(x, cycle_length, time_step)
+        signals[:, ~np.isfinite(activation_times)] = 0
     available = np.any(signals > 0, axis=0)
     return PreparedSample(node, np.ascontiguousarray(signals.T), target, available)
 
