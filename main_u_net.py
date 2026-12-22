@@ -38,7 +38,7 @@ parameters['checkpoint_candidates'] = 3  # Keep the epochs with the lowest valid
 parameters['final_validation_passes'] = 4  # Each pass adds n_variants fresh masks per simulation.
 parameters['simulation_cache_gib'] = 64  # RAM limit for training and validation samples. Set to 0 to disable.
 parameters['learning_rate'] = 1e-4 # too small or too big are both bad
-parameters['epochs'] = 80 # maximum training epochs. may stop earlier with early stopping
+parameters['epochs'] = 60 # maximum training epochs. may stop earlier with early stopping
 parameters['early_stopping_patience'] = 15 # stop training if no improvement for this many epochs
 if arrhythmia_flag == 0:
    parameters['data_folder_simulation'] = Path('/home/j/Desktop/hdd/share_folder/simulation_results/one_focal')
