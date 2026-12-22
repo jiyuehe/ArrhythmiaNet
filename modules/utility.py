@@ -65,11 +65,8 @@ def load_npz_with_numpy2_pickle_compatibility(file_path, allow_pickle=True):
         data = np.load(file_path, allow_pickle=allow_pickle)
         return {k: data[k] for k in data.files}
 
-def categorize_files_into_train_validation_test(data_folder_simulation):
-    train_validation_test_file_names = 'train_validation_test_file_names.txt'
-    split_file_path = data_folder_simulation / train_validation_test_file_names
 
-    # if not split_file_path.exists():
+def _write_train_validation_test_split(data_folder_simulation, split_file_path):
     # grab file names of the simulation results
     simulation_files = list(data_folder_simulation.glob('*_simulation_results_*.npz'))
 
@@ -91,7 +88,6 @@ def categorize_files_into_train_validation_test(data_folder_simulation):
     patient_indices_validation = perm[n_train:n_train + n_val]
     patient_indices_test = perm[n_train + n_val:]
 
-    # write a text file to save the file names of the training, validation and test data 
     with open(split_file_path, 'w') as f:
         f.write('[train]\n')
         for idx in patient_indices_train:
@@ -106,8 +102,14 @@ def categorize_files_into_train_validation_test(data_folder_simulation):
             for file_name in patient_files[patient_ids[idx]]:
                 f.write(f'{file_name}\n')
 
-    # load the file names of the training, validation and test data from the text file
-    with open(data_folder_simulation / train_validation_test_file_names, 'r') as f:
+
+def categorize_files_into_train_validation_test(data_folder_simulation, train_predict_flag):
+    """Generate a new patient split for training and reuse the saved split for prediction."""
+    split_file_path = data_folder_simulation / 'train_validation_test_file_names.txt'
+    if train_predict_flag == 1:
+        _write_train_validation_test_split(data_folder_simulation, split_file_path)
+
+    with open(split_file_path, 'r') as f:
         lines = f.readlines()
         file_names_train = []
         file_names_validation = []

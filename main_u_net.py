@@ -62,7 +62,9 @@ modules.utility.ensure_result_folder(parameters['result_folder'])
 
 #%%
 # categorize the data files into training, validation, and test sets
-file_names_train, file_names_validation, file_names_test = modules.utility.categorize_files_into_train_validation_test(parameters['data_folder_simulation'])
+file_names_train, file_names_validation, file_names_test = modules.utility.categorize_files_into_train_validation_test(
+   parameters['data_folder_simulation'], train_predict_flag
+)
 parameters['file_names_train'] = file_names_train
 parameters['file_names_validation'] = file_names_validation
 parameters['file_names_test'] = file_names_test
