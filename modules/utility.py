@@ -20,7 +20,7 @@ import sys
 import matplotlib.pyplot as plt
 
 from pathlib import Path
-from typing import NamedTuple
+from typing import NamedTuple, Optional
 COMMON_DIR = Path('/home/j/Documents/box/codes/common')
 sys.path.insert(0, str(COMMON_DIR))
 import common
@@ -211,6 +211,8 @@ class PreparedSample(NamedTuple):
     signals: np.ndarray  # (nodes, time), normalized, before electrode masking
     target: np.ndarray   # (nodes, output channels)
     available: np.ndarray
+    cycle_length_ms: Optional[float] = None
+    time_step: int = 1
 
 
 class SimulationCache:
@@ -227,7 +229,7 @@ class SimulationCache:
             return self.samples[key]
 
         sample = _prepare_sample(file_name, name_prefix, parameters, 0, arrhythmia_flag)
-        size = sum(array.nbytes for array in sample)
+        size = sum(array.nbytes for array in sample if isinstance(array, np.ndarray))
         if self.used_bytes + size <= self.max_bytes:
             self.samples[key] = sample
             self.used_bytes += size
@@ -249,12 +251,15 @@ def window_around_activation(x, activation_times):
     # return normalize_to_unit_interval(x * window)
 
 
+_CYCLE_TAPER_FRACTION = 0.8
+
+
 def window_by_cycle_length(x, cycle_length_ms, time_step=1):
     """Keep one cycle from the start of the cropped EGM, then taper all nodes together."""
     if not np.isfinite(cycle_length_ms) or cycle_length_ms <= 0:
         raise ValueError('Expected a positive, finite median cycle length in ms')
     time_ms = np.arange(x.shape[0]) * time_step
-    window = _cosine_taper(time_ms - cycle_length_ms*0.9)
+    window = _cosine_taper(time_ms - cycle_length_ms * _CYCLE_TAPER_FRACTION)
     return normalize_to_unit_interval(x * window[:, None])
 
 
@@ -287,6 +292,7 @@ def _clinical_cycle_length(clinical, name_prefix, parameters):
 def _prepare_sample(file_name, name_prefix, parameters, data_type, arrhythmia_flag):
     window_method = parameters.get('egm_window', 'activation')
     cycle_length = None
+    time_step = parameters['time_step'] if data_type == 0 else 1
     mesh_path = parameters['data_folder_mesh'] / (name_prefix + '_mesh.npz')
     with np.load(mesh_path, allow_pickle=False) as mesh:
         voxel2mm = mesh['voxel2mm_1mm_spacing']
@@ -301,7 +307,7 @@ def _prepare_sample(file_name, name_prefix, parameters, data_type, arrhythmia_fl
                 cycle_length = _simulation_cycle_length(simulation, file_name, arrhythmia_flag)
 
         egm_file = file_name.replace('_simulation_results_', '_electrogram_results_')
-        time_slice = slice(parameters['t_start'], parameters['t_end'], parameters['time_step'])
+        time_slice = slice(parameters['t_start'], parameters['t_end'], time_step)
         with np.load(folder / egm_file, allow_pickle=False) as electrograms:
             x = electrograms['electrogram_unipolar'][time_slice, :] # (time, voxels), time is already trimmed to the desired range
     else:  # clinical
@@ -328,11 +334,10 @@ def _prepare_sample(file_name, name_prefix, parameters, data_type, arrhythmia_fl
     if cycle_length is None:
         signals = window_around_activation(x, activation_times)
     else:
-        time_step = parameters['time_step'] if data_type == 0 else 1
         signals = window_by_cycle_length(x, cycle_length, time_step)
         signals[:, ~np.isfinite(activation_times)] = 0
     available = np.any(signals > 0, axis=0)
-    return PreparedSample(node, np.ascontiguousarray(signals.T), target, available)
+    return PreparedSample(node, np.ascontiguousarray(signals.T), target, available, cycle_length, time_step)
 
 
 def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, parameters, data_type,
@@ -375,7 +380,7 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
                 if augment:
                     x[:, ~keep[rows]] = 0
                     _plot_electrodes(sample.node, keep[rows], file_names[start_idx + i], parameters)
-                _plot_signals(x, parameters)
+                _plot_signals(x, parameters, sample.cycle_length_ms, sample.time_step)
         offset += n_nodes
 
     # Transfer each full recording only once. Expand and mask on the device,
@@ -440,15 +445,22 @@ def _plot_electrodes(node, keep, file_name, parameters):
     common.crop_image(str(figure_path.with_suffix('.png')))
 
 
-def _plot_signals(x, parameters):
-    ids = np.random.choice(x.shape[1], size=5, replace=False)
+def _plot_signals(x, parameters, cycle_length_ms=None, time_step=1):
+    ids = np.flatnonzero(x.any(axis=0))
+    if ids.size > 5:
+        ids = np.random.choice(ids, size=5, replace=False)
     plt.figure(figsize=(10, 6))
+    time_ms = np.arange(x.shape[0]) * time_step
     for i in range(len(ids)):
-        plt.plot(x[:, ids[i]] + i*2, label=f'Node {ids[i]}')
+        plt.plot(time_ms, x[:, ids[i]] + i*2, label=f'Node {ids[i]}')
+    if cycle_length_ms is not None:
+        taper_start_ms = cycle_length_ms * _CYCLE_TAPER_FRACTION
+        plt.axvline(taper_start_ms, color='red', linestyle='--', label=f'Taper start ({taper_start_ms:g} ms)')
     plt.title(f'electrograms as training inputs')
     plt.xlabel('Time (ms)')
     plt.ylabel('Normalized Amplitude')
-    plt.legend()
+    if ids.size or cycle_length_ms is not None:
+        plt.legend()
     figure_path = parameters['result_folder'] / f'electrograms.png'
     plt.savefig(figure_path)
     plt.close()
