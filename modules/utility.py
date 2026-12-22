@@ -69,42 +69,42 @@ def categorize_files_into_train_validation_test(data_folder_simulation):
     train_validation_test_file_names = 'train_validation_test_file_names.txt'
     split_file_path = data_folder_simulation / train_validation_test_file_names
 
-    if not split_file_path.exists():
-        # grab file names of the simulation results
-        simulation_files = list(data_folder_simulation.glob('*_simulation_results_*.npz'))
+    # if not split_file_path.exists():
+    # grab file names of the simulation results
+    simulation_files = list(data_folder_simulation.glob('*_simulation_results_*.npz'))
 
-        patient_files = {}
-        for simulation_file in simulation_files:
-            patient_id = simulation_file.name.split('_', 1)[0]
-            patient_files.setdefault(patient_id, []).append(simulation_file.name)
+    patient_files = {}
+    for simulation_file in simulation_files:
+        patient_id = simulation_file.name.split('_', 1)[0]
+        patient_files.setdefault(patient_id, []).append(simulation_file.name)
 
-        patient_ids = list(patient_files)
-        n_patients = len(patient_ids)
+    patient_ids = list(patient_files)
+    n_patients = len(patient_ids)
 
-        # randomly split patients so every simulation for a patient stays together
-        perm = np.random.permutation(n_patients)
+    # randomly split patients so every simulation for a patient stays together
+    perm = np.random.permutation(n_patients)
 
-        n_train = int(0.8 * n_patients)
-        n_val = int(0.15 * n_patients)
+    n_train = int(0.8 * n_patients)
+    n_val = int(0.15 * n_patients)
 
-        patient_indices_train = perm[:n_train]
-        patient_indices_validation = perm[n_train:n_train + n_val]
-        patient_indices_test = perm[n_train + n_val:]
+    patient_indices_train = perm[:n_train]
+    patient_indices_validation = perm[n_train:n_train + n_val]
+    patient_indices_test = perm[n_train + n_val:]
 
-        # write a text file to save the file names of the training, validation and test data 
-        with open(split_file_path, 'w') as f:
-            f.write('[train]\n')
-            for idx in patient_indices_train:
-                for file_name in patient_files[patient_ids[idx]]:
-                    f.write(f'{file_name}\n')
-            f.write('[validation]\n')
-            for idx in patient_indices_validation:
-                for file_name in patient_files[patient_ids[idx]]:
-                    f.write(f'{file_name}\n')
-            f.write('[test]\n')
-            for idx in patient_indices_test:
-                for file_name in patient_files[patient_ids[idx]]:
-                    f.write(f'{file_name}\n')
+    # write a text file to save the file names of the training, validation and test data 
+    with open(split_file_path, 'w') as f:
+        f.write('[train]\n')
+        for idx in patient_indices_train:
+            for file_name in patient_files[patient_ids[idx]]:
+                f.write(f'{file_name}\n')
+        f.write('[validation]\n')
+        for idx in patient_indices_validation:
+            for file_name in patient_files[patient_ids[idx]]:
+                f.write(f'{file_name}\n')
+        f.write('[test]\n')
+        for idx in patient_indices_test:
+            for file_name in patient_files[patient_ids[idx]]:
+                f.write(f'{file_name}\n')
 
     # load the file names of the training, validation and test data from the text file
     with open(data_folder_simulation / train_validation_test_file_names, 'r') as f:
