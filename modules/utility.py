@@ -254,7 +254,7 @@ def window_by_cycle_length(x, cycle_length_ms, time_step=1):
     if not np.isfinite(cycle_length_ms) or cycle_length_ms <= 0:
         raise ValueError('Expected a positive, finite median cycle length in ms')
     time_ms = np.arange(x.shape[0]) * time_step
-    window = _cosine_taper(time_ms - cycle_length_ms)
+    window = _cosine_taper(time_ms - cycle_length_ms*0.9)
     return normalize_to_unit_interval(x * window[:, None])
 
 
