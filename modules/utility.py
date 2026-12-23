@@ -341,11 +341,13 @@ def _prepare_sample(file_name, name_prefix, parameters, data_type, arrhythmia_fl
 
 
 def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, parameters, data_type,
-                          arrhythmia_flag, train_predict_flag, simulation_cache=None, validation_rng=None):
+                          arrhythmia_flag, train_predict_flag, simulation_cache=None, validation_rng=None,
+                          electrode_masks=None):
     device = parameters['device']
-    augment = data_type == 0 and (train_predict_flag == 1 or validation_rng is not None)
+    sample_electrodes = data_type == 0
+    multiple_variants = sample_electrodes and (train_predict_flag == 1 or validation_rng is not None)
     rng = np.random if validation_rng is None else validation_rng
-    n_variants = parameters['n_variants'] if augment else 1
+    n_variants = parameters['n_variants'] if multiple_variants else 1
     samples = []
     for i in range(start_idx, end_idx):
         if data_type == 0 and simulation_cache is not None:
@@ -358,7 +360,7 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
     # together and give each one its own sparse batch index.
     n_rows = sum(len(sample.node) for sample in samples) * n_variants
     coords = np.empty((n_rows, 4), dtype=np.int32)
-    if augment:
+    if sample_electrodes:
         source_rows = np.empty(n_rows, dtype=np.int64)
         keep = np.empty(n_rows, dtype=bool)
 
@@ -370,14 +372,16 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
             rows = slice(start, start + n_nodes)
             coords[rows, 0] = i * n_variants + variant
             coords[rows, 1:] = sample.node
-            if augment:
+            if sample_electrodes:
                 source_rows[rows] = np.arange(offset, offset + n_nodes)
                 keep[rows] = sample_training_electrodes(sample.node, sample.available, arrhythmia_flag, rng)
+                if electrode_masks is not None:
+                    electrode_masks.append(keep[rows])
 
             debug_plot = 0
             if debug_plot:
                 x = sample.signals.T.copy()
-                if augment:
+                if sample_electrodes:
                     x[:, ~keep[rows]] = 0
                     _plot_electrodes(sample.node, keep[rows], file_names[start_idx + i], parameters)
                 _plot_signals(x, parameters, sample.cycle_length_ms, sample.time_step)
@@ -387,7 +391,7 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
     # leaving the CPU cache intact even when training on CPU.
     features = torch.cat([torch.from_numpy(s.signals) for s in samples]).to(device)
     targets = torch.cat([torch.from_numpy(s.target) for s in samples]).to(device)
-    if augment:
+    if sample_electrodes:
         indices = torch.from_numpy(source_rows).to(device)
         features = features.index_select(0, indices)
         features.masked_fill_(~torch.from_numpy(keep).to(device)[:, None], 0)

@@ -87,6 +87,7 @@ pip install matplotlib
 pip install plotly
 pip install kaleido
 pip install pandas
+pip install scipy
 ```
 Plotly's PNG export also needs Chrome or Chromium. If neither is installed, run `plotly_get_chrome`.
 

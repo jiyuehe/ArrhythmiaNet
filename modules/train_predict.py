@@ -276,6 +276,7 @@ def predict(parameters, file_names_test, testing_data_flag, arrhythmia_flag, tra
     n_test_samples = len(file_names_test)
     n_test_batches = (n_test_samples + parameters['batch_size'] - 1) // parameters['batch_size']
 
+    electrode_masks = []
     predictions = [] # (n_out_channel, n_nodes of n_batch of atria)
     truths = [] # (n_out_channel, n_nodes of n_batch of atria)
     with torch.no_grad():
@@ -294,7 +295,7 @@ def predict(parameters, file_names_test, testing_data_flag, arrhythmia_flag, tra
             elif testing_data_flag == 1: # clinical data
                 name_prefixes = [file_name[:-len('_clinical_data.npz')] for file_name in file_names_test] # extract name prefixes
 
-            neural_network_input, neural_network_target = utility.load_input_and_target(start_idx, end_idx, file_names_test, name_prefixes, parameters, testing_data_flag, arrhythmia_flag, train_predict_flag)
+            neural_network_input, neural_network_target = utility.load_input_and_target(start_idx, end_idx, file_names_test, name_prefixes, parameters, testing_data_flag, arrhythmia_flag, train_predict_flag, electrode_masks=electrode_masks)
 
             # forward pass
             outputs = parameters['model'](neural_network_input)
@@ -328,4 +329,4 @@ def predict(parameters, file_names_test, testing_data_flag, arrhythmia_flag, tra
                 truth_b = neural_network_target.F.cpu()[id, :].T  # shape: (n_out_channel, n_nodes_b)
                 truths.append(truth_b)
 
-    return predictions, truths
+    return predictions, truths, electrode_masks

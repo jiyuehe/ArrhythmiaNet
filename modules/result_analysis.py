@@ -18,6 +18,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from .clinical_data_plots import save_map_comparison
+from .interpolation import interpolate_voxel_field
 
 
 def plot_loss_history(result_folder):
@@ -91,7 +92,7 @@ def _align_flutter_phase(truth, predicted):
     return aligned, original_mae, aligned_mae, rotation
 
 
-def plot_truth_and_predicted_map(truth_data, predicted_data, file_names_test, parameters, testing_data_flag, arrhythmia_flag):
+def plot_truth_and_predicted_map(truth_data, predicted_data, file_names_test, parameters, testing_data_flag, arrhythmia_flag, electrode_masks):
     n_samples = len(predicted_data)
     focal_errors = []
     phase_errors = []
@@ -109,6 +110,8 @@ def plot_truth_and_predicted_map(truth_data, predicted_data, file_names_test, pa
             node = mesh_data['voxel2mm_1mm_spacing']
             if testing_data_flag == 0:
                 voxel_ids = mesh_data['voxel_id_of_voxel2mm']
+                # The interpolation distance limit uses physical mm, not network grid steps.
+                voxel_mm = mesh_data['voxel'][voxel_ids]
         node = node - np.round(node.mean(axis=0)).astype(int) # shape (n_nodes, 3)
 
         # Show only electrode locations in the first panel, before interpolation.
@@ -116,10 +119,7 @@ def plot_truth_and_predicted_map(truth_data, predicted_data, file_names_test, pa
             folder = parameters['data_folder_simulation']
             with np.load(folder / file_name) as simulation:
                 activation_times = simulation['lat_voxel'][voxel_ids]
-            egm_file = file_name.replace('_simulation_results_', '_electrogram_results_')
-            with np.load(folder / egm_file) as electrograms:
-                measured = np.isin(voxel_ids, electrograms['voxel_id_of_electrode'])
-            electrode_map = np.where(measured, activation_times, np.nan)
+            electrode_map = np.where(electrode_masks[sample_id], activation_times, np.nan)
         else:
             with np.load(parameters['data_folder_processed_clinical'] / file_name) as clinical:
                 activation_times = clinical['activation_times']
@@ -134,14 +134,29 @@ def plot_truth_and_predicted_map(truth_data, predicted_data, file_names_test, pa
             data_truth = truth_data[sample_id].flatten()
             data_predicted = predicted_data[sample_id].flatten()
             map_type = 'focal'
-            error_mae = np.nanmean(np.abs(data_predicted - data_truth))
-            prediction_suffix = f'MAE_{error_mae:.4f}'
         elif arrhythmia_flag == 1: # flutter
             map_type = 'flutter'
             data_truth = _decode_flutter_phase(truth_data[sample_id])
             data_predicted = _decode_flutter_phase(predicted_data[sample_id])
+
+        # Score simulations only at the retained electrodes in the left panel.
+        # Keep the full truth for focal localization and the full prediction for plotting.
+        mae_truth = data_truth
+        if testing_data_flag == 0:
+            measured = np.isfinite(electrode_map)
+            mae_truth = np.where(measured, data_truth, np.nan)
+
+        if arrhythmia_flag == 0:
+            valid = np.isfinite(mae_truth) & np.isfinite(data_predicted)
+            if valid.any():
+                error_mae = np.mean(np.abs(data_predicted[valid] - mae_truth[valid]))
+                prediction_suffix = f'MAE_{error_mae:.4f}'
+            else:
+                error_mae = np.nan
+                prediction_suffix = 'MAE_unavailable'
+        elif arrhythmia_flag == 1:
             data_predicted, original_mae, aligned_mae, rotation = _align_flutter_phase(
-                data_truth, data_predicted
+                mae_truth, data_predicted
             )
             if np.isfinite(rotation):
                 original_deg = original_mae * 360
@@ -157,7 +172,14 @@ def plot_truth_and_predicted_map(truth_data, predicted_data, file_names_test, pa
 
         stem = Path(file_name).stem
         fig_name = parameters['result_folder'] / f'{stem}_map_comparison_{prediction_suffix}.png'
-        save_map_comparison(node, electrode_map, data_truth, data_predicted, map_type, fig_name)
+        if testing_data_flag == 0:
+            measured_ids = np.flatnonzero(measured)
+            interpolated = interpolate_voxel_field(
+                electrode_map[measured_ids], voxel_mm, measured_ids, map_type
+            )
+        else:
+            interpolated = data_truth  # Clinical targets are already interpolated.
+        save_map_comparison(node, electrode_map, interpolated, data_predicted, map_type, fig_name)
 
         # errors
         if arrhythmia_flag == 0: # focal
@@ -183,7 +205,10 @@ def plot_truth_and_predicted_map(truth_data, predicted_data, file_names_test, pa
                         predicted_early[mapped_voxel_ids[finite_predicted]] = predicted_relative_times < early_cutoff_ms
 
             activation_time_error = error_mae * activation_range_ms
-            print(f'  MAE on activation time: {activation_time_error:.4f} ms')
+            if np.isfinite(activation_time_error):
+                print(f'  MAE on activation time: {activation_time_error:.4f} ms')
+            else:
+                print('  MAE on activation time unavailable (no shared valid voxels)')
             if testing_data_flag == 1: # clinical
                 print(f'  mapped electrodes within {early_cutoff_ms} ms: '
                       f'truth {np.count_nonzero(truth_early)}, predicted {np.count_nonzero(predicted_early)}')

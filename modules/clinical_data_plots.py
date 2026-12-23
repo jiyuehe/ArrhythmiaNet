@@ -94,8 +94,8 @@ def _voxel_surface(nodes, measured=None):
     return np.concatenate(faces), np.concatenate(voxel_ids)
 
 
-def save_map_comparison(nodes, electrode_times, truth, prediction, map_type, output_path):
-    """Save linked views of electrode measurements, truth and prediction."""
+def save_map_comparison(nodes, electrode_times, interpolated, prediction, map_type, output_path):
+    """Save linked views of electrode measurements, conventional interpolation and prediction."""
     fig = make_subplots(
         rows=1, cols=3, specs=[[{'type': 'scene'} for _ in range(3)]],
         horizontal_spacing=0.01,
@@ -106,7 +106,7 @@ def save_map_comparison(nodes, electrode_times, truth, prediction, map_type, out
         'focal': common.convert_value_to_red_blue,
         'flutter': common.convert_value_to_red_magenta,
     }[map_type]
-    for col, values in enumerate((electrode_times, truth, prediction), start=1):
+    for col, values in enumerate((electrode_times, interpolated, prediction), start=1):
         faces, voxel_ids = electrode_surface if col == 1 else surface
         values = np.asarray(values).ravel()
         finite = values[np.isfinite(values)]
