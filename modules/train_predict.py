@@ -86,7 +86,7 @@ def _select_checkpoint(parameters, arrhythmia_flag, cache, candidates, seed):
     for epoch_loss, epoch, weights in candidates:
         model.load_state_dict(weights)
         score = _validation_loss(parameters, arrhythmia_flag, cache, np.random.RandomState(seed), passes)
-        print(f'  Epoch {epoch}: original loss {epoch_loss:.6f}, final loss {score:.6f}')
+        print(f'  Epoch {epoch}: original loss {epoch_loss*1000:.3f}e-3, final loss {score*1000:.3f}e-3')
         if np.isfinite(score) and score < best_score:
             best_score = score
             winner = (epoch, weights)
@@ -96,7 +96,7 @@ def _select_checkpoint(parameters, arrhythmia_flag, cache, candidates, seed):
     epoch, weights = winner
     model.load_state_dict(weights)
     torch.save(weights, parameters['result_folder'] / 'best_unet_model.pth')
-    print(f'Selected epoch {epoch} with final validation loss {best_score:.6f}')
+    print(f'Selected epoch {epoch} with final validation loss {best_score*1000:.3f}e-3')
 
 
 def train_model(parameters, arrhythmia_flag, train_predict_flag):
