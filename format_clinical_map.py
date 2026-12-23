@@ -17,11 +17,46 @@
 from pathlib import Path
 import numpy as np
 import plotly.graph_objects as go
+from scipy.signal import butter, sosfiltfilt
 import modules
 from modules.interpolation import interpolate_voxel_field
 
+
+def remove_60hz_noise(traces, mode='all'):
+    """Apply a zero-phase 55–65 Hz band-stop filter to full 1 kHz traces."""
+    if mode not in ('all', 'conditional'):
+        raise ValueError("mode must be 'all' or 'conditional'")
+
+    selected = slice(None)
+    if mode == 'conditional':
+        # Fit exact frequencies because 59 and 61 Hz fall between FFT bins
+        # for 2500 samples. A peak at any target selects the entire trace.
+        time = np.arange(traces.shape[1]) / 1000
+        frequencies = np.arange(50, 71)
+        phase = 2 * np.pi * frequencies[:, None] * time
+        basis = np.stack((np.cos(phase), np.sin(phase)), axis=1).reshape(-1, time.size)
+        design = np.vstack((basis, np.ones_like(time)))
+        coefficients = traces @ np.linalg.pinv(design)[:, :-1]
+        power = coefficients[:, 0::2] ** 2 + coefficients[:, 1::2] ** 2
+        targets = (frequencies >= 59) & (frequencies <= 61)
+        nearby_power = power[:, ~targets]
+        background = np.median(nearby_power, axis=1)
+        threshold = np.maximum(4 * background, nearby_power.max(axis=1))
+        selected = power[:, targets].max(axis=1) > threshold
+        if not selected.any():
+            return traces
+
+    sos = butter(4, [55, 65], btype='bandstop', fs=1000, output='sos')
+    # Extend both ends to reduce transients from the narrow stop band.
+    padlen = min(500, traces.shape[1] - 1)
+    cleaned = traces.astype(np.result_type(traces.dtype, np.float32), copy=True)
+    cleaned[selected] = sosfiltfilt(sos, traces[selected], axis=1, padlen=padlen)
+    return cleaned
+
+
 #%%
 parameters = {}
+parameters['noise_60hz_mode'] = 'all'  # 'all' or 'conditional'
 parameters['data_folder_patient'] = Path('/home/j/Documents/box/carto3_files/data_npz/good')
 parameters['result'] = Path(__file__).resolve().parent / 'result'
 parameters['mesh_npz'] = Path('/home/j/Desktop/ssd/carto3_data/processed')
@@ -85,9 +120,14 @@ for data_id in range(len(clinical_file_paths)):
     electrogram = electrogram[valid_activation_times]
     electrogram_qrs_subtracted = electrogram_qrs_subtracted[valid_activation_times]
     electrode_positions = electrode_positions[valid_activation_times]
+
+    # Remove line noise from the entire QRS-subtracted signal before cropping.
+    electrogram_qrs_subtracted = remove_60hz_noise(
+        electrogram_qrs_subtracted, mode=parameters['noise_60hz_mode']
+    )
     
     # remove those of small peak-to-peak electrogram_qrs_subtracted
-    minimum_peak_to_peak = 1 # unit: mV
+    minimum_peak_to_peak = 4 # unit: mV
     valid_peak_to_peak = (np.ptp(electrogram_qrs_subtracted, axis=1) >= minimum_peak_to_peak)
     activation_times = activation_times[valid_peak_to_peak]
     electrogram = electrogram[valid_peak_to_peak]
@@ -111,7 +151,7 @@ for data_id in range(len(clinical_file_paths)):
         # plot some electrograms with their activation markers
         modules.clinical_data_plots.electrogram_and_activation(activation_times, electrogram, egm_length, electrogram_qrs_subtracted, file_path, parameters)
 
-    debug_plot = 1
+    debug_plot = 0
     if debug_plot == 1:
         # plot electrodes colored by activation time
         modules.clinical_data_plots.electrode_positions_and_activation_color(electrode_positions, activation_times, file_path, parameters, 'electrode', map_type)
@@ -205,7 +245,7 @@ for data_id in range(len(clinical_file_paths)):
     electrode_id_of_voxel[voxels_to_unassign] = np.nan
     pair_distance_squared_of_voxel[voxels_to_unassign] = np.inf
 
-    debug_plot = 1
+    debug_plot = 0
     if debug_plot == 1:
         # show electrodes in gray, the associated voxels in black, and draw a line linking the electrode-voxel2mm pairs
         modules.clinical_data_plots.electrode_voxel_mapping(electrode_id_of_voxel, voxel2mm, electrode_positions, parameters, file_path, geometry)
@@ -215,7 +255,7 @@ for data_id in range(len(clinical_file_paths)):
     paired_voxel_ids = np.flatnonzero(np.isfinite(electrode_id_of_voxel))
     voxel2mm_id_of_electrode[electrode_id_of_voxel[paired_voxel_ids].astype(np.int64)] = paired_voxel_ids
 
-    debug_plot = 1
+    debug_plot = 0
     if debug_plot == 1:
         # show electrode voxels in color and all other voxels in gray
         mapped_electrodes = np.isfinite(voxel2mm_id_of_electrode)
@@ -228,7 +268,7 @@ for data_id in range(len(clinical_file_paths)):
     # ------------------------------
     activation_time_interpolated = interpolate_voxel_field(activation_times, voxel2mm, voxel2mm_id_of_electrode, map_type)
 
-    debug_plot = 1
+    debug_plot = 0
     if debug_plot == 1:
         # show interpolated map on all voxels
         modules.clinical_data_plots.electrode_positions_and_activation_color(voxel2mm, activation_time_interpolated, file_path, parameters, 'voxel_interpolated', map_type)
