@@ -295,7 +295,11 @@ def predict(parameters, file_names_test, testing_data_flag, arrhythmia_flag, tra
             elif testing_data_flag == 1: # clinical data
                 name_prefixes = [file_name[:-len('_clinical_data.npz')] for file_name in file_names_test] # extract name prefixes
 
-            neural_network_input, neural_network_target = utility.load_input_and_target(start_idx, end_idx, file_names_test, name_prefixes, parameters, testing_data_flag, arrhythmia_flag, train_predict_flag, electrode_masks=electrode_masks)
+            neural_network_input, neural_network_target = utility.load_input_and_target(
+                start_idx, end_idx, file_names_test, name_prefixes, parameters,
+                testing_data_flag, arrhythmia_flag, train_predict_flag,
+                electrode_masks=electrode_masks, save_input_egms=True,
+            )
 
             # forward pass
             outputs = parameters['model'](neural_network_input)

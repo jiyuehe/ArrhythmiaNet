@@ -236,22 +236,25 @@ class SimulationCache:
         return sample
 
 
+_TAPER_DURATION_MS = 10
+
+
 def _cosine_taper(elapsed_ms):
-    """Stay at one until the taper starts, then fall to zero over 25 ms."""
-    taper_fraction = np.clip(elapsed_ms / 25, 0, 1)
+    """Stay at one until the taper starts, then fall to zero over 10 ms."""
+    taper_fraction = np.clip(elapsed_ms / _TAPER_DURATION_MS, 0, 1)
     return 0.5 * (1 + np.cos(np.pi * taper_fraction))
 
 
 def window_around_activation(x, activation_times):
     pass
-    # """Keep 25 ms on either side of each activation, then taper both edges."""
+    # """Keep 10 ms on either side of each activation, then taper both edges."""
     # distance = np.abs(np.arange(x.shape[0])[:, None] - activation_times[None, :])
-    # window = _cosine_taper(distance - 25)
+    # window = _cosine_taper(distance - 10)
     # window[:, ~np.isfinite(activation_times)] = 0
     # return normalize_to_unit_interval(x * window)
 
 
-_CYCLE_TAPER_FRACTION = 0.8
+_CYCLE_TAPER_FRACTION = 0.7
 
 
 def window_by_cycle_length(x, cycle_length_ms, time_step=1):
@@ -342,7 +345,7 @@ def _prepare_sample(file_name, name_prefix, parameters, data_type, arrhythmia_fl
 
 def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, parameters, data_type,
                           arrhythmia_flag, train_predict_flag, simulation_cache=None, validation_rng=None,
-                          electrode_masks=None):
+                          electrode_masks=None, save_input_egms=False):
     device = parameters['device']
     sample_electrodes = data_type == 0
     multiple_variants = sample_electrodes and (train_predict_flag == 1 or validation_rng is not None)
@@ -378,13 +381,14 @@ def load_input_and_target(start_idx, end_idx, file_names, name_prefixes, paramet
                 if electrode_masks is not None:
                     electrode_masks.append(keep[rows])
 
-            debug_plot = 0
-            if debug_plot:
-                x = sample.signals.T.copy()
-                if sample_electrodes:
-                    x[:, ~keep[rows]] = 0
-                    _plot_electrodes(sample.node, keep[rows], file_names[start_idx + i], parameters)
-                _plot_signals(x, parameters, sample.cycle_length_ms, sample.time_step)
+            debug_plot = False
+            if debug_plot and sample_electrodes:
+                _plot_electrodes(sample.node, keep[rows], file_names[start_idx + i], parameters)
+            if debug_plot or save_input_egms:
+                mask = keep[rows] if sample_electrodes else None
+                stem = Path(file_names[start_idx + i]).stem
+                path = _save_input_egms(sample, mask, parameters['result_folder'], stem)
+
         offset += n_nodes
 
     # Transfer each full recording only once. Expand and mask on the device,
@@ -449,22 +453,35 @@ def _plot_electrodes(node, keep, file_name, parameters):
     common.crop_image(str(figure_path.with_suffix('.png')))
 
 
-def _plot_signals(x, parameters, cycle_length_ms=None, time_step=1):
-    ids = np.flatnonzero(x.any(axis=0))
-    if ids.size > 5:
-        ids = np.random.choice(ids, size=5, replace=False)
-    plt.figure(figsize=(10, 6))
-    time_ms = np.arange(x.shape[0]) * time_step
-    for i in range(len(ids)):
-        plt.plot(time_ms, x[:, ids[i]] + i*2, label=f'Node {ids[i]}')
-    if cycle_length_ms is not None:
-        taper_start_ms = cycle_length_ms * _CYCLE_TAPER_FRACTION
-        plt.axvline(taper_start_ms, color='red', linestyle='--', label=f'Taper start ({taper_start_ms:g} ms)')
-    plt.title(f'electrograms as training inputs')
-    plt.xlabel('Time (ms)')
-    plt.ylabel('Normalized Amplitude')
-    if ids.size or cycle_length_ms is not None:
-        plt.legend()
-    figure_path = parameters['result_folder'] / f'electrograms.png'
-    plt.savefig(figure_path)
-    plt.close()
+def _save_input_egms(sample, mask, folder, stem):
+    """Plot only nonzero traces retained for this prediction."""
+    eligible = sample.available if mask is None else sample.available & mask
+    ids = np.flatnonzero(eligible)
+    if ids.size > 10:
+        # Keep plot selection independent of simulation electrode sampling.
+        ids = np.random.default_rng().choice(ids, size=10, replace=False)
+
+    time_ms = np.arange(sample.signals.shape[1]) * sample.time_step
+    fig, ax = plt.subplots(figsize=(12, 8), layout='constrained')
+    offsets = np.arange(ids.size)[::-1] * 1.25
+    for node_id, offset in zip(ids, offsets):
+        ax.plot(time_ms, sample.signals[node_id] + offset, color='#155878', lw=1.1)
+    ax.set_yticks(offsets + 0.5, [f'Node {i}' for i in ids])
+    if not ids.size:
+        ax.text(0.5, 0.5, 'No nonzero input EGMs', transform=ax.transAxes, ha='center')
+    if sample.cycle_length_ms is not None:
+        start = sample.cycle_length_ms * _CYCLE_TAPER_FRACTION
+        end = start + _TAPER_DURATION_MS
+        ax.axvspan(start, end, color='#e58929', alpha=0.25,
+                   label=f'Cosine taper   {start:g}–{end:g} ms')
+        ax.legend(loc='lower right', bbox_to_anchor=(1, 1), frameon=False)
+    ax.set_xlim(0, time_ms[-1])
+    ax.set_xlabel('Time from window start (ms)')
+    ax.set_ylabel('Normalized amplitude (0–1 per trace, vertically offset)')
+    ax.set_title(f'{stem}   ·   Input EGMs', loc='left', pad=12)
+    ax.grid(axis='x', alpha=0.2)
+    path = folder / f'{stem}_input_egms.png'
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+    match_parent_owner(path)
+    return path
