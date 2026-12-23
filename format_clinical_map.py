@@ -69,7 +69,7 @@ clinical_file_paths = list(parameters['data_folder_patient'].glob('*_carto_cathe
 clinical_file_paths.sort(key=lambda file: int(file.name.split('_', 1)[0]))
 
 focal_patient_id = [] # [10, 16, 37, 41, 49, 55, 57, 60, 61, 69, 83, 89, 91, 92, 94, 95, 99, 100, 101, 111, 112]
-flutter_patient_id = [19, 23, 26] # [19, 23, 26, 65, 76, 81, 102, 103, 104, 105, 107, 109, 110, 113, 114]
+flutter_patient_id = [19, 23, 26, 65, 76, 81, 102, 103, 104, 105, 107, 109, 110, 113, 114]
 
 for data_id in range(len(clinical_file_paths)):
     file_path = clinical_file_paths[data_id]
@@ -83,10 +83,11 @@ for data_id in range(len(clinical_file_paths)):
 
     output_path = parameters['processed_clinical_data'] / f'{name_prefix}_clinical_data.npz'
 
-    if not output_path.exists() and ((patient_id in focal_patient_id) or (patient_id in flutter_patient_id)):
+    # if not output_path.exists() and ((patient_id in focal_patient_id) or (patient_id in flutter_patient_id)):
+    if (patient_id in focal_patient_id) or (patient_id in flutter_patient_id):
         print(f'{name_prefix}, {data_id} of [0, {len(clinical_file_paths)}]')
     else:
-        print(f'already processed {name_prefix}, {data_id} of [0, {len(clinical_file_paths)}]')
+    #     print(f'already processed {name_prefix}, {data_id} of [0, {len(clinical_file_paths)}]')
         continue
 
     # load the processed and original clinical data
@@ -121,18 +122,16 @@ for data_id in range(len(clinical_file_paths)):
     electrogram_qrs_subtracted = electrogram_qrs_subtracted[valid_activation_times]
     electrode_positions = electrode_positions[valid_activation_times]
 
-    # Filter full 1 kHz traces before the amplitude cutoff and window selection.
-    bandpass = butter(4, [1, 250], btype='bandpass', fs=1000, output='sos')
+    # bandpass filter
+    bandpass = butter(4, [5, 250], btype='bandpass', fs=1000, output='sos')
     electrogram_qrs_subtracted = sosfiltfilt(
         bandpass, electrogram_qrs_subtracted, axis=1, padlen=min(1000, n_time - 1)
     )
     # The mode controls only the 55–65 Hz band-stop.
-    electrogram_qrs_subtracted = remove_60hz_noise(
-        electrogram_qrs_subtracted, mode=parameters['noise_60hz_mode']
-    )
+    electrogram_qrs_subtracted = remove_60hz_noise(electrogram_qrs_subtracted, mode=parameters['noise_60hz_mode'])
     
     # remove those of small peak-to-peak electrogram_qrs_subtracted
-    minimum_peak_to_peak = 2 # unit: mV
+    minimum_peak_to_peak = 1 # unit: mV
     valid_peak_to_peak = (np.ptp(electrogram_qrs_subtracted, axis=1) >= minimum_peak_to_peak)
     activation_times = activation_times[valid_peak_to_peak]
     electrogram = electrogram[valid_peak_to_peak]
