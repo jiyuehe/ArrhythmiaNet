@@ -246,12 +246,11 @@ def _cosine_taper(elapsed_ms):
 
 
 def window_around_activation(x, activation_times):
-    pass
-    # """Keep 10 ms on either side of each activation, then taper both edges."""
-    # distance = np.abs(np.arange(x.shape[0])[:, None] - activation_times[None, :])
-    # window = _cosine_taper(distance - 10)
-    # window[:, ~np.isfinite(activation_times)] = 0
-    # return normalize_to_unit_interval(x * window)
+    """Keep _TAPER_DURATION_MS ms on either side of each activation, then taper both edges."""
+    distance = np.abs(np.arange(x.shape[0])[:, None] - activation_times[None, :])
+    window = _cosine_taper(distance - _TAPER_DURATION_MS)
+    window[:, ~np.isfinite(activation_times)] = 0
+    return normalize_to_unit_interval(x * window)
 
 
 _CYCLE_TAPER_FRACTION = 0.7
