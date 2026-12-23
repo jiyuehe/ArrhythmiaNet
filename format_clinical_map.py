@@ -121,13 +121,18 @@ for data_id in range(len(clinical_file_paths)):
     electrogram_qrs_subtracted = electrogram_qrs_subtracted[valid_activation_times]
     electrode_positions = electrode_positions[valid_activation_times]
 
-    # Remove line noise from the entire QRS-subtracted signal before cropping.
+    # Filter full 1 kHz traces before the amplitude cutoff and window selection.
+    bandpass = butter(4, [1, 250], btype='bandpass', fs=1000, output='sos')
+    electrogram_qrs_subtracted = sosfiltfilt(
+        bandpass, electrogram_qrs_subtracted, axis=1, padlen=min(1000, n_time - 1)
+    )
+    # The mode controls only the 55–65 Hz band-stop.
     electrogram_qrs_subtracted = remove_60hz_noise(
         electrogram_qrs_subtracted, mode=parameters['noise_60hz_mode']
     )
     
     # remove those of small peak-to-peak electrogram_qrs_subtracted
-    minimum_peak_to_peak = 4 # unit: mV
+    minimum_peak_to_peak = 2 # unit: mV
     valid_peak_to_peak = (np.ptp(electrogram_qrs_subtracted, axis=1) >= minimum_peak_to_peak)
     activation_times = activation_times[valid_peak_to_peak]
     electrogram = electrogram[valid_peak_to_peak]
