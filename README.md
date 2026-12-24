@@ -1,3 +1,6 @@
+NOTE: 
+In 20261224, A new version using WarpConvNet instead of MinkowskiEngine is created as a different GitHub project. This GitHub project will not get updated.
+
 tmux  
 ==============================  
 It manages multiple terminal sessions and keeps them running after SSH disconnects.  
